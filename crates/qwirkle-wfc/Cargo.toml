@@ -1,0 +1,12 @@
+[package]
+name = "qwirkle-wfc"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+qwirkle-core = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

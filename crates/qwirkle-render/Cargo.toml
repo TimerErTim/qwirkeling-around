@@ -1,0 +1,11 @@
+[package]
+name = "qwirkle-render"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+qwirkle-core = { workspace = true }
+rayon = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tiny-skia = { workspace = true }

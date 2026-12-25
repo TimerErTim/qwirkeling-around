@@ -1,0 +1,171 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use qwirkle_core::{
+    BoardSnapshot, Bounds, CellDomainView, Color, Coord, GenerationEvent, PlacedTile, RunStatus,
+    Shape, SimulationTrace, Tile, TileMask, TraceRecord,
+};
+use qwirkle_render::{
+    FrameFormat, RenderOptions, render_png_pixmap, render_svg, render_trace_frames, write_png,
+    write_svg,
+};
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!("qwirkle_render_{tag}_{nanos}"))
+}
+
+fn sample_snapshot(with_domains: bool) -> BoardSnapshot {
+    let tiles: Vec<PlacedTile> = Color::ALL
+        .iter()
+        .zip(Shape::ALL.iter())
+        .enumerate()
+        .map(|(i, (&c, &s))| PlacedTile {
+            coord: Coord::new(i as i32, 0),
+            tile: Tile::new(c, s),
+            step_index: i,
+            player_id: Some(i % 2),
+        })
+        .collect();
+    let cell_domains = with_domains.then(|| {
+        let mask = TileMask::SAME_COLOR[0].with_empty();
+        vec![
+            CellDomainView {
+                coord: Coord::new(0, 1),
+                mask: mask.0,
+                tile_candidates: mask.count_tiles(),
+                allows_empty: true,
+                collapsed: false,
+            },
+            CellDomainView {
+                coord: Coord::new(1, 1),
+                mask: TileMask::ALL_STATES.0,
+                tile_candidates: 36,
+                allows_empty: true,
+                collapsed: false,
+            },
+        ]
+    });
+    BoardSnapshot {
+        step_index: 6,
+        bounds: Some(Bounds {
+            min_x: 0,
+            max_x: 5,
+            min_y: 0,
+            max_y: 1,
+        }),
+        tiles,
+        anchors: vec![Coord::new(0, -1), Coord::new(2, 1)],
+        highlighted: vec![Coord::new(5, 0)],
+        cell_domains,
+        metrics: Default::default(),
+    }
+}
+
+#[test]
+fn renders_valid_svg_and_png_with_and_without_domains() {
+    let opts = RenderOptions {
+        cell_size: 40,
+        show_anchors: true,
+        show_age_border: true,
+        ..RenderOptions::default()
+    };
+    let dir = temp_dir("single");
+    fs::create_dir_all(&dir).unwrap();
+
+    for (name, with_dom) in [("qwirkle", false), ("wfc", true)] {
+        let snap = sample_snapshot(with_dom);
+        let svg = render_svg(&snap, &opts);
+        assert!(svg.starts_with("<svg"));
+        assert!(svg.trim_end().ends_with("</svg>"));
+
+        let svg_path = dir.join(format!("{name}.svg"));
+        let png_path = dir.join(format!("{name}.png"));
+        write_svg(&svg_path, &snap, &opts).unwrap();
+        write_png(&png_path, &snap, &opts).unwrap();
+
+        let png_bytes = fs::read(&png_path).unwrap();
+        assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let pix = render_png_pixmap(&snap, &opts).unwrap();
+        assert_eq!(pix.width(), 8 * 40);
+        assert_eq!(pix.height(), 4 * 40);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn render_trace_frames_locks_camera_to_final_bounds() {
+    let snap_small = BoardSnapshot {
+        step_index: 1,
+        bounds: Some(Bounds::single(Coord::new(0, 0))),
+        tiles: vec![PlacedTile {
+            coord: Coord::new(0, 0),
+            tile: Tile::new(Color::Red, Shape::Circle),
+            step_index: 0,
+            player_id: Some(0),
+        }],
+        ..BoardSnapshot::default()
+    };
+    let snap_large = sample_snapshot(false);
+    let trace = SimulationTrace {
+        format_version: SimulationTrace::FORMAT_VERSION,
+        generator: "test".to_string(),
+        seed: 1,
+        metadata: Default::default(),
+        records: vec![
+            TraceRecord {
+                event: GenerationEvent::RunStarted {
+                    generator: "test".to_string(),
+                    seed: 1,
+                    metadata: Default::default(),
+                },
+                snapshot: None,
+            },
+            TraceRecord {
+                event: GenerationEvent::RunFinished {
+                    total_steps: 1,
+                    total_tiles_placed: 1,
+                    status: RunStatus::Completed,
+                    summary: Default::default(),
+                },
+                snapshot: Some(snap_small),
+            },
+            TraceRecord {
+                event: GenerationEvent::RunFinished {
+                    total_steps: 2,
+                    total_tiles_placed: 6,
+                    status: RunStatus::Completed,
+                    summary: Default::default(),
+                },
+                snapshot: Some(snap_large),
+            },
+        ],
+        final_snapshot: None,
+    };
+
+    let dir = temp_dir("frames");
+    let count = render_trace_frames(
+        &trace,
+        &dir,
+        FrameFormat::Png,
+        RenderOptions {
+            cell_size: 24,
+            ..RenderOptions::default()
+        },
+        1,
+    )
+    .unwrap();
+    assert_eq!(count, 2);
+
+    // Both PNG frames must share exact width & height bytes from the PNG IHDR chunk.
+    let f0 = fs::read(dir.join("frame_00000.png")).unwrap();
+    let f1 = fs::read(dir.join("frame_00001.png")).unwrap();
+    assert_eq!(&f0[16..24], &f1[16..24]);
+
+    let _ = fs::remove_dir_all(&dir);
+}

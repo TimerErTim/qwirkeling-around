@@ -13,7 +13,13 @@ run = "cargo build --release --workspace"
 description = "Run a deterministic Qwirkle simulation"
 dir = "{{ config_root }}"
 raw_args = true
-run = 'cargo run --release -p qwirkle-cli -- --players 4 --seed 42 --total-stones 108 --out out/output.json "$@"'
+run = 'cargo run --release -p qwirkle-cli -- sim --players 4 --seed 42 --total-stones 108 --out-json out/sim.json --out-png out/sim.png --out-svg out/sim.svg "$@"'
+
+[tasks.wfc]
+description = "Run a Wave Function Collapse (WFC) Qwirkle generator"
+dir = "{{ config_root }}"
+raw_args = true
+run = 'cargo run --release -p qwirkle-cli -- wfc --width 16 --height 16 --seed 42 --out-json out/wfc.json --out-png out/wfc.png --out-svg out/wfc.svg "$@"'
 
 [tasks.test]
 description = "Run workspace tests in release mode"

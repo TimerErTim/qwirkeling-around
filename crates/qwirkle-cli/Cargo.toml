@@ -8,4 +8,8 @@ name = "qwirkle"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
 qwirkle-core = { workspace = true }
+qwirkle-render = { workspace = true }
+qwirkle-wfc = { workspace = true }
