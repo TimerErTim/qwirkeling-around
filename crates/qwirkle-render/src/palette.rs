@@ -29,6 +29,31 @@ impl Rgb {
             b: ch(self.b, other.b),
         }
     }
+
+    /// Returns dark ink on light fills or crisp ivory on dark fills.
+    pub fn contrasting_glyph(self) -> Self {
+        let lum = 0.299 * (self.r as f32) + 0.587 * (self.g as f32) + 0.114 * (self.b as f32);
+        if lum >= 150.0 {
+            Self::new(15, 23, 42)
+        } else {
+            Self::new(248, 250, 252)
+        }
+    }
+}
+
+/// Visual coloring strategy for rendered tiles.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderColorMode {
+    /// Classic dark tile body with vivid Qwirkle shape colors.
+    #[default]
+    Qwirkle,
+    /// Perceptual 5-stop plasma heatmap mapped to `step_index` (warm core → cool periphery).
+    AgeHeatmap,
+    /// High-contrast territory coloring mapped to `player_id`.
+    PlayerTerritory,
+    /// Natural biome palette mapped to Qwirkle tile `Color`.
+    OrganicBiome,
 }
 
 /// Visual theme preset for blog figures and video frames.
@@ -111,5 +136,80 @@ impl Palette {
 
     pub const fn tile_color(self, color: Color) -> Rgb {
         self.colors[color.as_u8() as usize]
+    }
+
+    /// 5-stop perceptual plasma ramp from `t = 0.0` (early core) to `t = 1.0` (late periphery).
+    pub fn age_heatmap_color(t: f32) -> Rgb {
+        const STOPS: [Rgb; 5] = [
+            Rgb::new(253, 231, 37), // #FDE725
+            Rgb::new(249, 142, 9),  // #F98E09
+            Rgb::new(204, 71, 120), // #CC4778
+            Rgb::new(92, 1, 166),   // #5C01A6
+            Rgb::new(30, 27, 75),   // #1E1B4B
+        ];
+        let scaled = t.clamp(0.0, 1.0) * (STOPS.len() - 1) as f32;
+        let idx = (scaled.floor() as usize).min(STOPS.len() - 2);
+        let frac = scaled - idx as f32;
+        STOPS[idx].lerp(STOPS[idx + 1], frac)
+    }
+
+    /// High-contrast territory color for `player_id` (neutral slate for `None`).
+    pub const fn player_color(player_id: Option<usize>) -> Rgb {
+        const PLAYERS: [Rgb; 12] = [
+            Rgb::new(239, 68, 68),   // Red
+            Rgb::new(56, 189, 248),  // Sky
+            Rgb::new(34, 197, 94),   // Green
+            Rgb::new(250, 204, 21),  // Yellow
+            Rgb::new(192, 132, 252), // Purple
+            Rgb::new(249, 115, 22),  // Orange
+            Rgb::new(20, 184, 166),  // Teal
+            Rgb::new(244, 114, 182), // Pink
+            Rgb::new(163, 230, 53),  // Lime
+            Rgb::new(99, 102, 241),  // Indigo
+            Rgb::new(251, 146, 60),  // Amber-Orange
+            Rgb::new(45, 212, 191),  // Cyan-Teal
+        ];
+        match player_id {
+            Some(id) => PLAYERS[id % PLAYERS.len()],
+            None => Rgb::new(100, 116, 139),
+        }
+    }
+
+    /// Natural organic biome fill mapped to Qwirkle `Color`.
+    pub const fn biome_color(color: Color) -> Rgb {
+        match color {
+            Color::Red => Rgb::new(194, 91, 74),     // #C25B4A terracotta
+            Color::Orange => Rgb::new(224, 164, 88), // #E0A458 sandstone
+            Color::Yellow => Rgb::new(201, 184, 91), // #C9B85B meadow
+            Color::Green => Rgb::new(47, 111, 78),   // #2F6F4E forest
+            Color::Blue => Rgb::new(40, 106, 140),   // #286A8C lagoon
+            Color::Purple => Rgb::new(107, 91, 142), // #6B5B8E alpine
+        }
+    }
+
+    /// Resolves `(tile_fill, shape_fill)` for a given [`RenderColorMode`].
+    pub fn resolve_tile_colors(
+        self,
+        mode: RenderColorMode,
+        tile_color: Color,
+        step_index: usize,
+        player_id: Option<usize>,
+        max_step: f32,
+    ) -> (Rgb, Rgb) {
+        match mode {
+            RenderColorMode::Qwirkle => (self.tile_body, self.tile_color(tile_color)),
+            RenderColorMode::AgeHeatmap => {
+                let bg = Self::age_heatmap_color(step_index as f32 / max_step.max(1.0));
+                (bg, bg.contrasting_glyph())
+            }
+            RenderColorMode::PlayerTerritory => {
+                let bg = Self::player_color(player_id);
+                (bg, bg.contrasting_glyph())
+            }
+            RenderColorMode::OrganicBiome => {
+                let bg = Self::biome_color(tile_color);
+                (bg, bg.contrasting_glyph())
+            }
+        }
     }
 }

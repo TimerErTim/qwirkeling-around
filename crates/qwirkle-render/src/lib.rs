@@ -9,7 +9,7 @@ pub mod svg;
 
 pub use observer::{FrameExportObserver, render_trace_frames};
 pub use options::{CameraMode, FrameFormat, RenderOptions};
-pub use palette::{Palette, Rgb, Theme};
+pub use palette::{Palette, RenderColorMode, Rgb, Theme};
 pub use raster::{render_png_pixmap, write_png};
 pub use svg::{render_svg, write_svg};
 

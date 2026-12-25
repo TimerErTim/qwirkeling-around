@@ -2,20 +2,21 @@
 //! and offline trace rendering.
 
 use std::fs::{self, File};
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use qwirkle_core::{
-    BoardSnapshot, GenerationEvent, JsonLinesObserver, Observer, QwirkleSim, RecordingObserver,
-    SimConfig, SnapshotPolicy, TieBreak, read_trace_json, write_trace_json,
+    BoardSnapshot, GenerationEvent, JsonLinesObserver, MetricsCsvObserver, Observer, QwirkleSim,
+    RecordingObserver, SimConfig, SnapshotPolicy, TieBreak, read_trace_json, write_trace_json,
 };
 use qwirkle_render::{
-    CameraMode, FrameExportObserver, FrameFormat, RenderOptions, Theme, render_trace_frames,
-    write_png, write_svg,
+    CameraMode, FrameExportObserver, FrameFormat, RenderColorMode, RenderOptions, Theme,
+    render_trace_frames, write_png, write_svg,
 };
-use qwirkle_wfc::{WfcConfig, WfcGenerator, WfcSelectionMode};
+use qwirkle_wfc::{CollapseGuide, WfcConfig, WfcGenerator, WfcSelectionMode};
 
 #[derive(Parser)]
 #[command(
@@ -69,6 +70,12 @@ impl From<CliWfcMode> for WfcSelectionMode {
 }
 
 #[derive(Copy, Clone, Debug, ValueEnum)]
+enum CliWfcGuide {
+    Uniform,
+    Affinity,
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
 enum CliTheme {
     Dark,
     Light,
@@ -79,6 +86,25 @@ impl From<CliTheme> for Theme {
         match v {
             CliTheme::Dark => Theme::Dark,
             CliTheme::Light => Theme::Light,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum CliColorMode {
+    Qwirkle,
+    AgeHeatmap,
+    PlayerTerritory,
+    OrganicBiome,
+}
+
+impl From<CliColorMode> for RenderColorMode {
+    fn from(v: CliColorMode) -> Self {
+        match v {
+            CliColorMode::Qwirkle => RenderColorMode::Qwirkle,
+            CliColorMode::AgeHeatmap => RenderColorMode::AgeHeatmap,
+            CliColorMode::PlayerTerritory => RenderColorMode::PlayerTerritory,
+            CliColorMode::OrganicBiome => RenderColorMode::OrganicBiome,
         }
     }
 }
@@ -104,8 +130,13 @@ impl From<CliFrameFormat> for FrameFormat {
 struct RenderStyleArgs {
     #[arg(long, default_value_t = 48)]
     cell_size: u32,
+    /// Optional maximum canvas width/height in pixels (auto-scales cell size down to min 4px).
+    #[arg(long)]
+    max_dim: Option<u32>,
     #[arg(long, value_enum, default_value_t = CliTheme::Dark)]
     theme: CliTheme,
+    #[arg(long, value_enum, default_value_t = CliColorMode::Qwirkle)]
+    color_mode: CliColorMode,
     #[arg(long, default_value_t = false)]
     show_anchors: bool,
     #[arg(long, default_value_t = false)]
@@ -130,7 +161,9 @@ impl RenderStyleArgs {
     fn to_render_options(&self) -> RenderOptions {
         RenderOptions {
             cell_size: self.cell_size,
+            max_dim: self.max_dim,
             theme: self.theme.into(),
+            color_mode: self.color_mode.into(),
             show_anchors: self.show_anchors,
             show_age_border: self.show_age_border,
             show_highlights: !self.no_highlights,
@@ -149,6 +182,9 @@ struct ExportArgs {
     include_snapshots: bool,
     #[arg(long)]
     out_jsonl: Option<PathBuf>,
+    /// Stream per-step metrics (and periodic structural metrics) to a CSV file.
+    #[arg(long)]
+    out_metrics_csv: Option<PathBuf>,
     #[command(flatten)]
     style: RenderStyleArgs,
 }
@@ -183,6 +219,11 @@ struct WfcArgs {
     empty_weight: f64,
     #[arg(long, value_enum, default_value_t = CliWfcMode::Global)]
     mode: CliWfcMode,
+    #[arg(long, value_enum, default_value_t = CliWfcGuide::Uniform)]
+    guide: CliWfcGuide,
+    /// Weight boost per adjacent committed tile when `--guide affinity` is selected.
+    #[arg(long, default_value_t = 2.5)]
+    line_bonus: f64,
     #[arg(long, default_value_t = false)]
     stop_when_frontier_empty: bool,
     #[arg(long, default_value_t = 64)]
@@ -206,6 +247,7 @@ struct RenderArgs {
 struct CompositeObserver {
     recorder: RecordingObserver,
     jsonl: Option<JsonLinesObserver<BufWriter<File>>>,
+    metrics_csv: Option<MetricsCsvObserver<BufWriter<File>>>,
     frames: Option<FrameExportObserver>,
 }
 
@@ -214,6 +256,9 @@ impl Observer for CompositeObserver {
         let mut policy = self.recorder.snapshot_policy();
         if let Some(j) = &self.jsonl {
             policy = policy.merge(j.snapshot_policy());
+        }
+        if let Some(c) = &self.metrics_csv {
+            policy = policy.merge(c.snapshot_policy());
         }
         if let Some(f) = &self.frames {
             policy = policy.merge(f.snapshot_policy());
@@ -226,10 +271,24 @@ impl Observer for CompositeObserver {
         if let Some(j) = &mut self.jsonl {
             j.on_event(event, snapshot);
         }
+        if let Some(c) = &mut self.metrics_csv {
+            c.on_event(event, snapshot);
+        }
         if let Some(f) = &mut self.frames {
             f.on_event(event, snapshot);
         }
     }
+}
+
+fn create_buffered_file(path: &PathBuf) -> Result<BufWriter<File>> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let file =
+        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
+    Ok(BufWriter::new(file))
 }
 
 fn open_jsonl_observer(
@@ -239,14 +298,43 @@ fn open_jsonl_observer(
     let Some(path) = path else {
         return Ok(None);
     };
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
+    Ok(Some(JsonLinesObserver::new(
+        create_buffered_file(path)?,
+        policy,
+    )))
+}
+
+fn open_metrics_csv_observer(
+    path: Option<&PathBuf>,
+    policy: SnapshotPolicy,
+) -> Result<Option<MetricsCsvObserver<BufWriter<File>>>> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    Ok(Some(MetricsCsvObserver::new(
+        create_buffered_file(path)?,
+        policy,
+    )))
+}
+
+fn flush_sinks(obs: &mut CompositeObserver) -> Result<()> {
+    if let Some(j) = obs.jsonl.take() {
+        let mut j = j;
+        if let Some(err) = j.take_error() {
+            bail!("JSONL write error: {err}");
+        }
+        j.into_inner().flush().context("failed to flush JSONL")?;
     }
-    let file =
-        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
-    Ok(Some(JsonLinesObserver::new(BufWriter::new(file), policy)))
+    if let Some(c) = obs.metrics_csv.take() {
+        let mut c = c;
+        if let Some(err) = c.take_error() {
+            bail!("CSV metrics write error: {err}");
+        }
+        c.into_inner()
+            .flush()
+            .context("failed to flush metrics CSV")?;
+    }
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -259,6 +347,7 @@ fn main() -> Result<()> {
 }
 
 fn run_sim(args: SimArgs) -> Result<()> {
+    let start = Instant::now();
     let style = &args.export.style;
     let frame_every = style.frame_every.max(1);
     let record_policy = if args.export.include_snapshots || style.frames_dir.is_some() {
@@ -276,11 +365,16 @@ fn run_sim(args: SimArgs) -> Result<()> {
     } else {
         SnapshotPolicy::FinalOnly
     };
-    let jsonl = open_jsonl_observer(args.export.out_jsonl.as_ref(), jsonl_policy)?;
+    let csv_policy = if args.export.include_snapshots {
+        SnapshotPolicy::EveryStep
+    } else {
+        SnapshotPolicy::EveryN(25)
+    };
 
     let mut obs = CompositeObserver {
         recorder: RecordingObserver::new(record_policy),
-        jsonl,
+        jsonl: open_jsonl_observer(args.export.out_jsonl.as_ref(), jsonl_policy)?,
+        metrics_csv: open_metrics_csv_observer(args.export.out_metrics_csv.as_ref(), csv_policy)?,
         frames: None,
     };
 
@@ -294,12 +388,7 @@ fn run_sim(args: SimArgs) -> Result<()> {
         ..SimConfig::default()
     });
     sim.run_with_observer(&mut obs);
-
-    if let Some(mut j) = obs.jsonl
-        && let Some(err) = j.take_error()
-    {
-        bail!("JSONL write error: {err}");
-    }
+    flush_sinks(&mut obs)?;
 
     let trace = obs.recorder.into_trace();
     let final_snap = trace
@@ -331,7 +420,8 @@ fn run_sim(args: SimArgs) -> Result<()> {
 
     let m = &final_snap.metrics;
     println!(
-        "sim completed: turns={} tiles={} qwirkles={} compactness={:.3} scores={:?} frames={}",
+        "sim completed in {:.3}s: turns={} tiles={} qwirkles={} compactness={:.3} scores={:?} frames={}",
+        start.elapsed().as_secs_f64(),
         sim.turn_index(),
         m.tile_count,
         m.qwirkle_count,
@@ -343,15 +433,6 @@ fn run_sim(args: SimArgs) -> Result<()> {
 }
 
 fn run_wfc(args: WfcArgs) -> Result<()> {
-    let style = &args.export.style;
-    let frame_every = style.frame_every.max(1);
-    let record_policy = if args.export.include_snapshots {
-        SnapshotPolicy::EveryStep
-    } else {
-        SnapshotPolicy::FinalOnly
-    };
-    let jsonl = open_jsonl_observer(args.export.out_jsonl.as_ref(), record_policy)?;
-
     let cfg = WfcConfig {
         width: args.width,
         height: args.height,
@@ -363,7 +444,32 @@ fn run_wfc(args: WfcArgs) -> Result<()> {
         max_steps: args.max_steps,
         stop_when_frontier_empty: args.stop_when_frontier_empty,
     };
-    let mut wfc = WfcGenerator::uniform(cfg);
+    match args.guide {
+        CliWfcGuide::Uniform => {
+            let mut wfc = WfcGenerator::uniform(cfg);
+            execute_wfc(&mut wfc, &args)
+        }
+        CliWfcGuide::Affinity => {
+            let mut wfc = WfcGenerator::affinity(cfg, args.line_bonus);
+            execute_wfc(&mut wfc, &args)
+        }
+    }
+}
+
+fn execute_wfc<G: CollapseGuide>(wfc: &mut WfcGenerator<G>, args: &WfcArgs) -> Result<()> {
+    let start = Instant::now();
+    let style = &args.export.style;
+    let frame_every = style.frame_every.max(1);
+    let record_policy = if args.export.include_snapshots {
+        SnapshotPolicy::EveryStep
+    } else {
+        SnapshotPolicy::FinalOnly
+    };
+    let csv_policy = if args.export.include_snapshots {
+        SnapshotPolicy::EveryStep
+    } else {
+        SnapshotPolicy::EveryN(25)
+    };
 
     let frames = style.frames_dir.as_ref().map(|dir| {
         let mut opts = style.to_render_options();
@@ -373,16 +479,13 @@ fn run_wfc(args: WfcArgs) -> Result<()> {
 
     let mut obs = CompositeObserver {
         recorder: RecordingObserver::new(record_policy),
-        jsonl,
+        jsonl: open_jsonl_observer(args.export.out_jsonl.as_ref(), record_policy)?,
+        metrics_csv: open_metrics_csv_observer(args.export.out_metrics_csv.as_ref(), csv_policy)?,
         frames,
     };
     wfc.run_with_observer(&mut obs);
+    flush_sinks(&mut obs)?;
 
-    if let Some(mut j) = obs.jsonl
-        && let Some(err) = j.take_error()
-    {
-        bail!("JSONL write error: {err}");
-    }
     let frames_written = if let Some(mut f) = obs.frames {
         if let Some(err) = f.take_error() {
             bail!("frame export error: {err}");
@@ -411,8 +514,9 @@ fn run_wfc(args: WfcArgs) -> Result<()> {
 
     let m = &final_snap.metrics;
     println!(
-        "wfc {:?}: steps={} tiles={} qwirkles={} compactness={:.3} backtracks={} restarts={} frames={}",
+        "wfc {:?} in {:.3}s: steps={} tiles={} qwirkles={} compactness={:.3} backtracks={} restarts={} frames={}",
         wfc.status(),
+        start.elapsed().as_secs_f64(),
         wfc.step_index(),
         m.tile_count,
         m.qwirkle_count,
@@ -425,6 +529,7 @@ fn run_wfc(args: WfcArgs) -> Result<()> {
 }
 
 fn run_render(args: RenderArgs) -> Result<()> {
+    let start = Instant::now();
     let trace = read_trace_json(&args.trace)
         .with_context(|| format!("failed to load trace {}", args.trace.display()))?;
     let opts = args.style.to_render_options();
@@ -455,8 +560,9 @@ fn run_render(args: RenderArgs) -> Result<()> {
     };
 
     println!(
-        "rendered trace '{}' (seed={}, records={}, frames={frames_written})",
+        "rendered trace '{}' in {:.3}s (seed={}, records={}, frames={frames_written})",
         trace.generator,
+        start.elapsed().as_secs_f64(),
         trace.seed,
         trace.records.len()
     );

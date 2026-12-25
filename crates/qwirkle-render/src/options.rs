@@ -3,7 +3,7 @@
 use qwirkle_core::{BoardSnapshot, Bounds, Coord};
 use serde::{Deserialize, Serialize};
 
-use crate::palette::Theme;
+use crate::palette::{RenderColorMode, Theme};
 
 /// Controls viewport bounds across snapshots or video frames.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -30,6 +30,8 @@ pub struct RenderOptions {
     pub cell_size: u32,
     pub padding_cells: i32,
     pub theme: Theme,
+    pub color_mode: RenderColorMode,
+    pub max_dim: Option<u32>,
     pub show_grid: bool,
     pub show_anchors: bool,
     pub show_highlights: bool,
@@ -44,6 +46,8 @@ impl Default for RenderOptions {
             cell_size: 48,
             padding_cells: 1,
             theme: Theme::Dark,
+            color_mode: RenderColorMode::Qwirkle,
+            max_dim: None,
             show_grid: true,
             show_anchors: false,
             show_highlights: true,
@@ -70,7 +74,11 @@ impl Viewport {
             CameraMode::FitSnapshot => snapshot.bounds.unwrap_or(Bounds::single(Coord::new(0, 0))),
         };
         let bounds = base.padded(opts.padding_cells.max(0));
-        let cell_size = opts.cell_size.max(8);
+        let mut cell_size = opts.cell_size.max(4);
+        if let Some(max_dim) = opts.max_dim {
+            let max_cells = bounds.width().max(bounds.height()).max(1);
+            cell_size = cell_size.min((max_dim / max_cells).max(4));
+        }
         let width_px = bounds.width().saturating_mul(cell_size);
         let height_px = bounds.height().saturating_mul(cell_size);
         Self {

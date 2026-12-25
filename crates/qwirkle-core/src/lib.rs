@@ -16,9 +16,9 @@ pub use model::{
     Axis, Bounds, Color, Coord, PlacedTile, Shape, Tile, TileMask, allowed_tiles_for_line,
 };
 pub use observer::{
-    BoardSnapshot, CellDomainView, FnObserver, GenerationEvent, JsonLinesObserver, MultiObserver,
-    NoopObserver, Observer, RecordingObserver, RunStatus, SimulationTrace, SnapshotPolicy,
-    StepMetrics, TraceRecord, TurnAction, WfcOutcome,
+    BoardSnapshot, CellDomainView, FnObserver, GenerationEvent, JsonLinesObserver,
+    MetricsCsvObserver, MultiObserver, NoopObserver, Observer, RecordingObserver, RunStatus,
+    SimulationTrace, SnapshotPolicy, StepMetrics, TraceRecord, TurnAction, WfcOutcome,
 };
 pub use sim::{QwirkleSim, SimConfig};
 pub use solver::{BestMoveSolver, MoveChoice, SolverConfig, TieBreak};

@@ -21,6 +21,47 @@ dir = "{{ config_root }}"
 raw_args = true
 run = 'cargo run --release -p qwirkle-cli -- wfc --width 16 --height 16 --seed 42 --out-json out/wfc.json --out-png out/wfc.png --out-svg out/wfc.svg "$@"'
 
+[tasks.stresstest]
+description = "Run high-step Qwirkle & WFC stress tests with multi-mode renders and CSV metrics"
+dir = "{{ config_root }}"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p out/stresstest
+BIN="cargo run --release -p qwirkle-cli --"
+
+echo "=== 5,000-stone Qwirkle (4p) ==="
+$BIN sim --players 4 --seed 42 --total-stones 5000 --max-dim 2400 \
+  --out-json out/stresstest/sim_5000_4p.json \
+  --out-metrics-csv out/stresstest/sim_5000_4p.csv \
+  --out-png out/stresstest/sim_5000_4p.png \
+  --out-svg out/stresstest/sim_5000_4p.svg
+$BIN render --trace out/stresstest/sim_5000_4p.json --color-mode age-heatmap --max-dim 2400 --no-highlights --out-png out/stresstest/sim_5000_4p_age.png
+$BIN render --trace out/stresstest/sim_5000_4p.json --color-mode player-territory --max-dim 2400 --no-highlights --out-png out/stresstest/sim_5000_4p_players.png
+$BIN render --trace out/stresstest/sim_5000_4p.json --color-mode organic-biome --max-dim 2400 --no-highlights --out-png out/stresstest/sim_5000_4p_biome.png
+
+echo "=== Morphology comparison: 5,000-stone Qwirkle (1p vs 12p) ==="
+$BIN sim --players 1 --seed 42 --total-stones 5000 --color-mode age-heatmap --max-dim 2400 --no-highlights \
+  --out-metrics-csv out/stresstest/sim_5000_1p.csv \
+  --out-png out/stresstest/sim_5000_1p_age.png
+$BIN sim --players 12 --seed 42 --total-stones 5000 --color-mode age-heatmap --max-dim 2400 --no-highlights \
+  --out-metrics-csv out/stresstest/sim_5000_12p.csv \
+  --out-png out/stresstest/sim_5000_12p_age.png
+
+echo "=== 80x80 WFC (frontier uniform vs affinity) ==="
+$BIN wfc --width 80 --height 80 --seed 42 --mode frontier --guide uniform --empty-weight 2.5 --max-dim 2400 --no-highlights \
+  --out-json out/stresstest/wfc_80x80_frontier.json \
+  --out-metrics-csv out/stresstest/wfc_80x80_frontier.csv \
+  --out-png out/stresstest/wfc_80x80_frontier.png
+$BIN render --trace out/stresstest/wfc_80x80_frontier.json --color-mode age-heatmap --max-dim 2400 --no-highlights --out-png out/stresstest/wfc_80x80_frontier_age.png
+
+$BIN wfc --width 80 --height 80 --seed 42 --mode frontier --guide affinity --empty-weight 2.5 --line-bonus 2.5 --max-dim 2400 --no-highlights \
+  --out-json out/stresstest/wfc_80x80_affinity.json \
+  --out-metrics-csv out/stresstest/wfc_80x80_affinity.csv \
+  --out-png out/stresstest/wfc_80x80_affinity.png
+$BIN render --trace out/stresstest/wfc_80x80_affinity.json --color-mode age-heatmap --max-dim 2400 --no-highlights --out-png out/stresstest/wfc_80x80_affinity_age.png
+"""
+
 [tasks.test]
 description = "Run workspace tests in release mode"
 dir = "{{ config_root }}"

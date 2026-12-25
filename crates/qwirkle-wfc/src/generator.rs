@@ -13,7 +13,7 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::grid::WfcGrid;
-use crate::guide::{CollapseGuide, UniformGuide};
+use crate::guide::{AffinityGuide, CollapseGuide, UniformGuide};
 
 const MAX_BACKTRACK_STACK: usize = 256;
 const RESTART_SALT: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -247,7 +247,7 @@ pub struct WfcGenerator<G: CollapseGuide> {
     grid: WfcGrid,
     rng: ChaCha8Rng,
     placed: Vec<PlacedTile>,
-    backtrack_stack: Vec<Checkpoint>,
+    backtrack_stack: VecDeque<Checkpoint>,
     step_index: usize,
     backtrack_count: usize,
     total_backtracks: usize,
@@ -264,6 +264,13 @@ impl WfcGenerator<UniformGuide> {
     }
 }
 
+impl WfcGenerator<AffinityGuide> {
+    pub fn affinity(config: WfcConfig, line_bonus: f64) -> Self {
+        let guide = AffinityGuide::new(config.empty_weight, line_bonus, 12.0);
+        Self::new(config, guide)
+    }
+}
+
 impl<G: CollapseGuide> WfcGenerator<G> {
     pub fn new(config: WfcConfig, guide: G) -> Self {
         let grid = WfcGrid::new(config.width, config.height);
@@ -274,7 +281,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             grid,
             rng,
             placed: Vec::new(),
-            backtrack_stack: Vec::new(),
+            backtrack_stack: VecDeque::new(),
             step_index: 0,
             backtrack_count: 0,
             total_backtracks: 0,
@@ -365,16 +372,18 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         let chosen_mask = TileMask(chosen_bit);
         let remaining_mask = TileMask(full_mask.0 & !chosen_bit);
 
-        // Save checkpoint before mutating grid (bounded ring-like truncation).
-        if self.backtrack_stack.len() >= MAX_BACKTRACK_STACK {
-            self.backtrack_stack.remove(0);
+        // Save checkpoint before mutating grid (skip when backtracking is disabled).
+        if self.config.max_backtracks > 0 {
+            if self.backtrack_stack.len() >= MAX_BACKTRACK_STACK {
+                self.backtrack_stack.pop_front();
+            }
+            self.backtrack_stack.push_back(Checkpoint {
+                cells: self.grid.cells().to_vec(),
+                placed_len: self.placed.len(),
+                coord,
+                remaining_mask,
+            });
         }
-        self.backtrack_stack.push(Checkpoint {
-            cells: self.grid.cells().to_vec(),
-            placed_len: self.placed.len(),
-            coord,
-            remaining_mask,
-        });
 
         self.grid.set(coord, chosen_mask);
         match propagate(&mut self.grid, &[coord]) {
@@ -416,6 +425,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
     fn select_next_cell(&mut self) -> Option<(Coord, f64, u32)> {
         let mut best: Option<(f64, Coord, f64, u32)> = None;
         let use_frontier = self.config.selection_mode == WfcSelectionMode::FrontierMinEntropy;
+        let uniform_empty = self.guide.uniform_empty_weight();
 
         if use_frontier {
             let mut found_frontier = false;
@@ -429,8 +439,12 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                     continue;
                 }
                 found_frontier = true;
-                let weights = self.guide.state_weights(&self.grid, coord);
-                let entropy = shannon_entropy(mask, &weights);
+                let entropy = if let Some(w_e) = uniform_empty {
+                    fast_uniform_entropy(mask, w_e)
+                } else {
+                    let weights = self.guide.state_weights(&self.grid, coord);
+                    shannon_entropy(mask, &weights)
+                };
                 let jitter = self.rng.random::<f64>() * 1e-6;
                 let key = entropy + jitter;
                 if best.is_none_or(|(bk, _, _, _)| key < bk) {
@@ -457,8 +471,12 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                 continue;
             }
             let coord = self.grid.coord_of(idx);
-            let weights = self.guide.state_weights(&self.grid, coord);
-            let entropy = shannon_entropy(mask, &weights);
+            let entropy = if let Some(w_e) = uniform_empty {
+                fast_uniform_entropy(mask, w_e)
+            } else {
+                let weights = self.guide.state_weights(&self.grid, coord);
+                shannon_entropy(mask, &weights)
+            };
             let jitter = self.rng.random::<f64>() * 1e-6;
             let key = entropy + jitter;
             if best.is_none_or(|(bk, _, _, _)| key < bk) {
@@ -488,7 +506,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         let mut recovered = false;
 
         while self.backtrack_count <= self.config.max_backtracks {
-            let Some(cp) = self.backtrack_stack.pop() else {
+            let Some(cp) = self.backtrack_stack.pop_back() else {
                 break;
             };
             *self.grid.cells_mut() = cp.cells;
@@ -623,6 +641,21 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         };
         observer.on_event(&finish_event, final_snap.as_ref());
     }
+}
+
+fn fast_uniform_entropy(mask: TileMask, empty_weight: f64) -> f64 {
+    let k = mask.count_tiles() as f64;
+    let w_e = if mask.allows_empty() {
+        empty_weight.max(0.0)
+    } else {
+        0.0
+    };
+    let sum = k + w_e;
+    if sum <= 0.0 {
+        return 0.0;
+    }
+    let e_term = if w_e > 0.0 { w_e * w_e.ln() } else { 0.0 };
+    sum.ln() - (e_term / sum)
 }
 
 fn shannon_entropy(mask: TileMask, weights: &[f64; 37]) -> f64 {
@@ -800,6 +833,50 @@ mod tests {
             max_restarts: 16,
             ..WfcConfig::default()
         });
+        let mut rec = RecordingObserver::new(SnapshotPolicy::FinalOnly);
+        wfc.run_with_observer(&mut rec);
+        assert_eq!(*wfc.status(), RunStatus::Completed);
+        assert!(wfc.grid().to_board().validate_full_state().is_ok());
+    }
+
+    #[test]
+    fn fast_uniform_entropy_matches_general_entropy() {
+        let masks = [
+            TileMask::ALL_STATES,
+            TileMask::ALL_TILES,
+            TileMask::SAME_COLOR[0].with_empty(),
+            TileMask::SAME_SHAPE[3],
+            TileMask::EMPTY_ONLY,
+            TileMask::from_tile(Tile::new(Color::Blue, Shape::Diamond)),
+        ];
+        for empty_weight in [0.0, 0.5, 2.5, 6.0] {
+            let guide = UniformGuide::with_empty_weight(empty_weight);
+            let grid = WfcGrid::new(1, 1);
+            let weights = guide.state_weights(&grid, Coord::new(0, 0));
+            for mask in masks {
+                let fast = fast_uniform_entropy(mask, empty_weight);
+                let full = shannon_entropy(mask, &weights);
+                assert!(
+                    (fast - full).abs() < 1e-12,
+                    "mask={mask:?} empty_weight={empty_weight} fast={fast} full={full}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn affinity_guide_produces_legal_board() {
+        let mut wfc = WfcGenerator::affinity(
+            WfcConfig {
+                width: 16,
+                height: 16,
+                seed: 42,
+                empty_weight: 2.5,
+                selection_mode: WfcSelectionMode::FrontierMinEntropy,
+                ..WfcConfig::default()
+            },
+            2.5,
+        );
         let mut rec = RecordingObserver::new(SnapshotPolicy::FinalOnly);
         wfc.run_with_observer(&mut rec);
         assert_eq!(*wfc.status(), RunStatus::Completed);

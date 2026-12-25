@@ -7,8 +7,8 @@ use qwirkle_core::{
     Shape, SimulationTrace, Tile, TileMask, TraceRecord,
 };
 use qwirkle_render::{
-    FrameFormat, RenderOptions, render_png_pixmap, render_svg, render_trace_frames, write_png,
-    write_svg,
+    FrameFormat, RenderColorMode, RenderOptions, render_png_pixmap, render_svg,
+    render_trace_frames, write_png, write_svg,
 };
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -168,4 +168,54 @@ fn render_trace_frames_locks_camera_to_final_bounds() {
     assert_eq!(&f0[16..24], &f1[16..24]);
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_all_color_modes_and_respects_max_dim() {
+    let snap = sample_snapshot(false);
+    for mode in [
+        RenderColorMode::Qwirkle,
+        RenderColorMode::AgeHeatmap,
+        RenderColorMode::PlayerTerritory,
+        RenderColorMode::OrganicBiome,
+    ] {
+        let opts = RenderOptions {
+            cell_size: 48,
+            color_mode: mode,
+            max_dim: Some(128),
+            ..RenderOptions::default()
+        };
+        let svg = render_svg(&snap, &opts);
+        assert!(svg.starts_with("<svg"));
+        assert!(svg.trim_end().ends_with("</svg>"));
+
+        let pix = render_png_pixmap(&snap, &opts).unwrap();
+        assert!(pix.width() <= 128 && pix.height() <= 128);
+        assert!(pix.width() > 0 && pix.height() > 0);
+    }
+
+    // Large 150x150 board clamped cleanly to <= 2000px.
+    let big = BoardSnapshot {
+        step_index: 1,
+        bounds: Some(Bounds {
+            min_x: 0,
+            max_x: 149,
+            min_y: 0,
+            max_y: 149,
+        }),
+        tiles: vec![PlacedTile {
+            coord: Coord::new(75, 75),
+            tile: Tile::new(Color::Green, Shape::Clover),
+            step_index: 0,
+            player_id: Some(0),
+        }],
+        ..BoardSnapshot::default()
+    };
+    let big_opts = RenderOptions {
+        cell_size: 48,
+        max_dim: Some(1600),
+        ..RenderOptions::default()
+    };
+    let big_pix = render_png_pixmap(&big, &big_opts).unwrap();
+    assert!(big_pix.width() <= 1600 && big_pix.height() <= 1600);
 }

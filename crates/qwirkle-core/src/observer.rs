@@ -392,9 +392,184 @@ impl<W: Write> Observer for JsonLinesObserver<W> {
     }
 }
 
+/// Streams per-step metrics as CSV for plotting compactness, Qwirkle rate, and run dynamics.
+///
+/// Running `tiles` and `qwirkles` are tracked directly from events at O(1) cost even when
+/// `SnapshotPolicy` skips snapshot materialization; snapshot-only geometry columns
+/// (`perimeter`, `bounding_area`, `occupied_ratio`, `compactness`) are populated whenever
+/// a snapshot is supplied.
+pub struct MetricsCsvObserver<W: Write> {
+    writer: W,
+    policy: SnapshotPolicy,
+    header_written: bool,
+    tiles: usize,
+    qwirkles: usize,
+    error: Option<String>,
+}
+
+impl<W: Write> MetricsCsvObserver<W> {
+    pub const HEADER: &'static str = "step,kind,tiles,qwirkles,score_gained,anchor_count,bag_remaining,propagated_cells,backtracks,perimeter,bounding_area,occupied_ratio,compactness";
+
+    pub fn new(mut writer: W, policy: SnapshotPolicy) -> Self {
+        let mut error = None;
+        let header_written = match writeln!(writer, "{}", Self::HEADER) {
+            Ok(()) => true,
+            Err(err) => {
+                error = Some(err.to_string());
+                false
+            }
+        };
+        Self {
+            writer,
+            policy,
+            header_written,
+            tiles: 0,
+            qwirkles: 0,
+            error,
+        }
+    }
+
+    pub fn take_error(&mut self) -> Option<String> {
+        self.error.take()
+    }
+
+    pub fn into_inner(self) -> W {
+        self.writer
+    }
+
+    fn write_row(&mut self, event: &GenerationEvent, snapshot: Option<&BoardSnapshot>) {
+        if !self.header_written {
+            if let Err(err) = writeln!(self.writer, "{}", Self::HEADER) {
+                self.error = Some(err.to_string());
+                return;
+            }
+            self.header_written = true;
+        }
+
+        let (step, kind, score_gained, anchor_count, bag_remaining, propagated_cells, backtracks) =
+            match event {
+                GenerationEvent::RunStarted { .. } => return,
+                GenerationEvent::QwirkleTurn {
+                    turn_index,
+                    action,
+                    score_gained,
+                    qwirkles_scored,
+                    bag_remaining,
+                    anchor_count,
+                    ..
+                } => {
+                    if let TurnAction::Place { placements, .. } = action {
+                        self.tiles += placements.len();
+                    }
+                    self.qwirkles += *qwirkles_scored as usize;
+                    (
+                        *turn_index,
+                        "qwirkle_turn",
+                        *score_gained,
+                        *anchor_count,
+                        *bag_remaining,
+                        0usize,
+                        0usize,
+                    )
+                }
+                GenerationEvent::WfcStep {
+                    step_index,
+                    outcome,
+                    propagated_cells,
+                    ..
+                } => {
+                    let backtracks = match outcome {
+                        WfcOutcome::CollapsedTile { .. } => {
+                            self.tiles += 1;
+                            0
+                        }
+                        WfcOutcome::CollapsedEmpty => 0,
+                        WfcOutcome::Contradiction {
+                            backtrack_count,
+                            restarted,
+                        } => {
+                            if *restarted {
+                                self.tiles = 0;
+                                self.qwirkles = 0;
+                            }
+                            *backtrack_count
+                        }
+                    };
+                    (
+                        *step_index,
+                        "wfc_step",
+                        0u32,
+                        0usize,
+                        0usize,
+                        *propagated_cells,
+                        backtracks,
+                    )
+                }
+                GenerationEvent::RunFinished {
+                    total_steps,
+                    total_tiles_placed,
+                    ..
+                } => {
+                    self.tiles = *total_tiles_placed;
+                    (
+                        *total_steps,
+                        "run_finished",
+                        0u32,
+                        0usize,
+                        0usize,
+                        0usize,
+                        0usize,
+                    )
+                }
+            };
+
+        let (tiles, qwirkles, perim, area, occ, comp) = if let Some(snap) = snapshot {
+            let m = &snap.metrics;
+            (
+                m.tile_count,
+                m.qwirkle_count,
+                m.perimeter.to_string(),
+                m.bounding_area.to_string(),
+                format!("{:.6}", m.occupied_ratio),
+                format!("{:.6}", m.compactness),
+            )
+        } else {
+            (
+                self.tiles,
+                self.qwirkles,
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            )
+        };
+
+        if let Err(err) = writeln!(
+            self.writer,
+            "{step},{kind},{tiles},{qwirkles},{score_gained},{anchor_count},{bag_remaining},{propagated_cells},{backtracks},{perim},{area},{occ},{comp}"
+        ) {
+            self.error = Some(err.to_string());
+        }
+    }
+}
+
+impl<W: Write> Observer for MetricsCsvObserver<W> {
+    fn snapshot_policy(&self) -> SnapshotPolicy {
+        self.policy
+    }
+
+    fn on_event(&mut self, event: &GenerationEvent, snapshot: Option<&BoardSnapshot>) {
+        if self.error.is_some() {
+            return;
+        }
+        self.write_row(event, snapshot);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::{QwirkleSim, SimConfig};
 
     #[test]
     fn snapshot_policy_capture_and_merge() {
@@ -414,5 +589,33 @@ mod tests {
             SnapshotPolicy::FinalOnly.merge(SnapshotPolicy::EveryStep),
             SnapshotPolicy::EveryStep
         );
+    }
+
+    #[test]
+    fn metrics_csv_observer_writes_valid_header_and_rows() {
+        let mut sim = QwirkleSim::new(SimConfig {
+            players: 2,
+            seed: 7,
+            total_stones: 36,
+            ..SimConfig::default()
+        });
+        let mut buf = Vec::new();
+        let mut obs = MetricsCsvObserver::new(&mut buf, SnapshotPolicy::EveryN(5));
+        sim.run_with_observer(&mut obs);
+        assert!(obs.take_error().is_none());
+
+        let text = String::from_utf8(buf).unwrap();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some(MetricsCsvObserver::<Vec<u8>>::HEADER));
+        let rows: Vec<&str> = lines.collect();
+        assert_eq!(rows.len(), sim.turn_index() + 1); // turns + run_finished
+
+        let last_cols: Vec<&str> = rows.last().unwrap().split(',').collect();
+        assert_eq!(last_cols.len(), 13);
+        assert_eq!(last_cols[1], "run_finished");
+        let occ: f64 = last_cols[11].parse().unwrap();
+        let comp: f64 = last_cols[12].parse().unwrap();
+        assert!(occ.is_finite() && occ > 0.0);
+        assert!(comp.is_finite() && comp > 0.0);
     }
 }

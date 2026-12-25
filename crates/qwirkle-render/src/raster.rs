@@ -11,7 +11,7 @@ use tiny_skia::{
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
 use crate::options::{RenderOptions, Viewport};
-use crate::palette::{Palette, Rgb};
+use crate::palette::{Palette, RenderColorMode, Rgb};
 
 const MAX_DIM_PX: u32 = 16_384;
 
@@ -77,8 +77,8 @@ pub fn render_png_pixmap(
     let cs = vp.cell_size as f32;
     let id = Transform::identity();
 
-    // Grid lines.
-    if opts.show_grid {
+    // Grid lines (suppressed automatically on dense sub-12px cells).
+    if opts.show_grid && vp.cell_size >= 12 {
         let grid_paint = fill_paint(pal.grid_line, 1.0);
         for x in 0..=vp.bounds.width() {
             let px = x as f32 * cs;
@@ -159,7 +159,15 @@ pub fn render_png_pixmap(
         if !vp.contains(pt.coord) {
             continue;
         }
-        draw_tile_pixmap(&mut pixmap, pt, &vp, pal, opts.show_age_border, max_step);
+        draw_tile_pixmap(
+            &mut pixmap,
+            pt,
+            &vp,
+            pal,
+            opts.color_mode,
+            opts.show_age_border,
+            max_step,
+        );
     }
 
     // Highlights.
@@ -190,20 +198,32 @@ fn draw_tile_pixmap(
     pt: &PlacedTile,
     vp: &Viewport,
     pal: Palette,
+    color_mode: RenderColorMode,
     show_age_border: bool,
     max_step: f32,
 ) {
     let cs = vp.cell_size as f32;
     let (ox, oy) = vp.cell_origin(pt.coord);
-    let pad = cs * 0.07;
+    let pad = if vp.cell_size < 12 {
+        cs * 0.04
+    } else {
+        cs * 0.07
+    };
     let size = cs - pad * 2.0;
     let rx = cs * 0.14;
     let id = Transform::identity();
+    let (tile_fill, shape_fill) = pal.resolve_tile_colors(
+        color_mode,
+        pt.tile.color(),
+        pt.step_index,
+        pt.player_id,
+        max_step,
+    );
 
     if let Some(path) = rounded_rect_path(ox + pad, oy + pad, size, size, rx) {
         pixmap.fill_path(
             &path,
-            &fill_paint(pal.tile_body, 1.0),
+            &fill_paint(tile_fill, 1.0),
             FillRule::Winding,
             id,
             None,
@@ -211,11 +231,15 @@ fn draw_tile_pixmap(
         let border = if show_age_border {
             pal.age_early
                 .lerp(pal.age_late, pt.step_index as f32 / max_step)
-        } else {
+        } else if color_mode == RenderColorMode::Qwirkle {
             pal.tile_border
+        } else {
+            tile_fill.lerp(pal.background, 0.35)
         };
         let stroke = Stroke {
-            width: if show_age_border {
+            width: if vp.cell_size < 12 {
+                0.5
+            } else if show_age_border {
                 (cs * 0.06).max(1.5)
             } else {
                 (cs * 0.03).max(1.0)
@@ -225,7 +249,7 @@ fn draw_tile_pixmap(
         pixmap.stroke_path(&path, &fill_paint(border, 1.0), &stroke, id, None);
     }
 
-    let paint = fill_paint(pal.tile_color(pt.tile.color()), 1.0);
+    let paint = fill_paint(shape_fill, 1.0);
     draw_shape_pixmap(pixmap, pt.tile.shape(), ox + pad, oy + pad, size, &paint);
 }
 

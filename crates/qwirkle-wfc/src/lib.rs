@@ -7,4 +7,4 @@ pub mod guide;
 
 pub use generator::{Contradiction, WfcConfig, WfcGenerator, WfcSelectionMode, propagate};
 pub use grid::WfcGrid;
-pub use guide::{CollapseGuide, UniformGuide};
+pub use guide::{AffinityGuide, CollapseGuide, UniformGuide};

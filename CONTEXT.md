@@ -17,7 +17,18 @@ To support video production, blog figures, live inspection, and future experimen
 - **Pull API**: every generator exposes `step() -> Option<GenerationEvent>` and `snapshot() -> BoardSnapshot`.
 - **Push API**: every generator exposes `run_with_observer(&mut impl Observer)` emitting typed `GenerationEvent`s plus lazy `BoardSnapshot`s governed by `SnapshotPolicy` (`Never`, `EveryStep`, `EveryN`, `FinalOnly`).
 - **Pluggable sinks**: the same event/snapshot stream feeds JSON traces (`SimulationTrace`), streaming JSONL, crisp SVG figures, steady-camera PNG frame sequences (for `ffmpeg`), future GUIs, or custom sinks via `Observer` / `MultiObserver` / `FnObserver`.
-- **Offline re-rendering**: saved `SimulationTrace` JSON files can be re-rendered at any cell size, theme, or overlay configuration—locking the camera to final board bounds for steady-camera video animations without re-simulating.
+- **Offline re-rendering**: saved `SimulationTrace` JSON files can be re-rendered at any cell size, theme, color mode, or overlay configuration—locking the camera to final board bounds for steady-camera video animations without re-simulating.
+- **CSV telemetry**: `MetricsCsvObserver` streams per-step counts and periodic structural metrics (`compactness`, `occupied_ratio`, `qwirkles`, `perimeter`) for blog/video charts.
+
+### Video & Blog Post Production Ideas
+
+- **Narrative arc**: Qwirkle rules → fast parallel solver → emergent crystal/dendrite morphology across player counts (1p vs 4p vs 12p) → WFC global vs frontier vs heuristic `AffinityGuide` → Neural-Guided WFC → classical RL.
+- **Visual polish**:
+  - Synchronized 4-mode wipes on the same board: `Qwirkle` → `AgeHeatmap` → `PlayerTerritory` → `OrganicBiome`.
+  - Dynamic zoom-out camera keyframes for large multi-thousand-stone runs alongside fixed-bounds clips.
+  - Side-by-side WFC superposition propagation freeze-frames showing live cross-shaped constraint pruning.
+  - Animated charts driven by `--out-metrics-csv` (compactness, Qwirkle rate, frontier size, backtracks).
+  - Future interactive WebAssembly/`egui` viewer embedded directly in the blog post.
 
 ## 1. Domain: Qwirkle
 

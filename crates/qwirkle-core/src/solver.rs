@@ -166,12 +166,21 @@ fn best_anchored_move(
     let max_subset_len = (1..=6).rev().find(|&l| !subsets_by_len[l].is_empty())?;
     let anchors: Vec<Coord> = board.anchors().iter().copied().collect();
 
-    anchors
-        .par_iter()
-        .filter_map(|&anchor| {
-            search_anchor(board, anchor, subsets_by_len, max_subset_len, tie_break)
-        })
-        .reduce_with(|a, b| pick_better(a, b, tie_break))
+    if anchors.len() < 32 {
+        anchors
+            .iter()
+            .filter_map(|&anchor| {
+                search_anchor(board, anchor, subsets_by_len, max_subset_len, tie_break)
+            })
+            .reduce(|a, b| pick_better(a, b, tie_break))
+    } else {
+        anchors
+            .par_iter()
+            .filter_map(|&anchor| {
+                search_anchor(board, anchor, subsets_by_len, max_subset_len, tie_break)
+            })
+            .reduce_with(|a, b| pick_better(a, b, tie_break))
+    }
 }
 
 fn search_anchor(
@@ -214,29 +223,36 @@ fn search_anchor(
                     continue;
                 }
 
-                let mut empty_slots: Vec<Coord> = Vec::with_capacity(6);
-                let mut existing_tiles: Vec<Tile> = Vec::with_capacity(6);
+                let mut empty_slots = [Coord::new(0, 0); 6];
+                let mut k = 0usize;
+                let mut existing_tiles = [Tile(0); 6];
+                let mut existing_len = 0usize;
                 for delta in full_lo..=full_hi {
                     let c = anchor.offset(axis, delta);
                     if let Some(tile) = board.get(c) {
-                        existing_tiles.push(tile);
+                        existing_tiles[existing_len] = tile;
+                        existing_len += 1;
                     } else {
-                        empty_slots.push(c);
+                        empty_slots[k] = c;
+                        k += 1;
                     }
                 }
-                let k = empty_slots.len();
                 if k == 0 || k > max_subset_len || subsets_by_len[k].is_empty() {
                     continue;
                 }
 
-                let Some(main_allowed) = allowed_tiles_for_line(&existing_tiles) else {
+                let existing_slice = &existing_tiles[..existing_len];
+                let Some(main_allowed) = allowed_tiles_for_line(existing_slice) else {
                     continue;
                 };
-                let (existing_color_mask, existing_shape_mask) = attribute_masks(&existing_tiles);
+                let (existing_color_mask, existing_shape_mask) = attribute_masks(existing_slice);
 
-                let slot_checks: Vec<CrossCheck> =
-                    empty_slots.iter().map(|&c| board.cross_check(c)).collect();
-                let score = compute_geometry_score(full_len, axis, &slot_checks);
+                let mut slot_checks = [CrossCheck::default(); 6];
+                for i in 0..k {
+                    slot_checks[i] = board.cross_check(empty_slots[i]);
+                }
+                let slot_checks_slice = &slot_checks[..k];
+                let score = compute_geometry_score(full_len, axis, slot_checks_slice);
 
                 // Early upper-bound prune against local best.
                 if let Some(cur) = &best {
@@ -252,7 +268,7 @@ fn search_anchor(
                     }
                 }
 
-                let mut assigned = vec![Tile(0); k];
+                let mut assigned = [Tile(0); 6];
                 let mut used = [false; 6];
                 for subset in &subsets_by_len[k] {
                     if (subset.mask.0 & main_allowed.0) != subset.mask.0 {
@@ -263,7 +279,7 @@ fn search_anchor(
                     if combined_colors.count_ones() != 1 && combined_shapes.count_ones() != 1 {
                         continue;
                     }
-                    if !slot_checks
+                    if !slot_checks_slice
                         .iter()
                         .all(|cc| (cc.allowed_for_move_axis(axis).0 & subset.mask.0) != 0)
                     {
@@ -274,15 +290,15 @@ fn search_anchor(
                     if find_first_valid_assignment(
                         0,
                         &subset.tiles,
-                        &slot_checks,
+                        slot_checks_slice,
                         axis,
                         &mut used,
-                        &mut assigned,
+                        &mut assigned[..k],
                     ) {
-                        let placements: Vec<(Coord, Tile)> = empty_slots
+                        let placements: Vec<(Coord, Tile)> = empty_slots[..k]
                             .iter()
                             .copied()
-                            .zip(assigned.iter().copied())
+                            .zip(assigned[..k].iter().copied())
                             .collect();
                         let cand = Candidate {
                             placements,

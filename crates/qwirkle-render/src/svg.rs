@@ -9,7 +9,7 @@ use qwirkle_core::{BoardSnapshot, Color, Coord, PlacedTile, Shape, TileMask};
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
 use crate::options::{RenderOptions, Viewport};
-use crate::palette::{Palette, Rgb};
+use crate::palette::{Palette, RenderColorMode, Rgb};
 
 /// Renders a [`BoardSnapshot`] to an SVG document string.
 pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
@@ -36,7 +36,7 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         pal.background.to_hex()
     );
 
-    if opts.show_grid {
+    if opts.show_grid && vp.cell_size >= 12 {
         let stroke = pal.grid_line.to_hex();
         for x in 0..=vp.bounds.width() {
             let px = x * vp.cell_size;
@@ -119,7 +119,15 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         if !vp.contains(pt.coord) {
             continue;
         }
-        write_tile_svg(&mut out, pt, &vp, pal, opts.show_age_border, max_step);
+        write_tile_svg(
+            &mut out,
+            pt,
+            &vp,
+            pal,
+            opts.color_mode,
+            opts.show_age_border,
+            max_step,
+        );
     }
 
     // Highlights.
@@ -143,21 +151,37 @@ fn write_tile_svg(
     pt: &PlacedTile,
     vp: &Viewport,
     pal: Palette,
+    color_mode: RenderColorMode,
     show_age_border: bool,
     max_step: f32,
 ) {
     let cs = vp.cell_size as f32;
     let (ox, oy) = vp.cell_origin(pt.coord);
-    let pad = cs * 0.07;
+    let pad = if vp.cell_size < 12 {
+        cs * 0.04
+    } else {
+        cs * 0.07
+    };
     let size = cs - pad * 2.0;
     let rx = cs * 0.14;
+    let (tile_fill, shape_fill) = pal.resolve_tile_colors(
+        color_mode,
+        pt.tile.color(),
+        pt.step_index,
+        pt.player_id,
+        max_step,
+    );
     let border: Rgb = if show_age_border {
         pal.age_early
             .lerp(pal.age_late, pt.step_index as f32 / max_step)
-    } else {
+    } else if color_mode == RenderColorMode::Qwirkle {
         pal.tile_border
+    } else {
+        tile_fill.lerp(pal.background, 0.35)
     };
-    let border_w = if show_age_border {
+    let border_w = if vp.cell_size < 12 {
+        0.5
+    } else if show_age_border {
         (cs * 0.06).max(1.5)
     } else {
         (cs * 0.03).max(1.0)
@@ -167,11 +191,11 @@ fn write_tile_svg(
         r#"<rect x="{:.2}" y="{:.2}" width="{size:.2}" height="{size:.2}" rx="{rx:.2}" fill="{}" stroke="{}" stroke-width="{border_w:.2}"/>"#,
         ox + pad,
         oy + pad,
-        pal.tile_body.to_hex(),
+        tile_fill.to_hex(),
         border.to_hex()
     );
 
-    let fill = pal.tile_color(pt.tile.color()).to_hex();
+    let fill = shape_fill.to_hex();
     write_shape_svg(out, pt.tile.shape(), ox + pad, oy + pad, size, &fill);
 }
 
