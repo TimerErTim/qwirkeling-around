@@ -19,6 +19,8 @@ pub struct SimConfig {
     pub total_stones: usize,
     pub hand_size: usize,
     pub swap_threshold: u32,
+    #[serde(default)]
+    pub player_swap_thresholds: Vec<u32>,
     pub tie_break: TieBreak,
     pub max_turns: Option<usize>,
     pub max_consecutive_non_place_rounds: usize,
@@ -32,6 +34,7 @@ impl Default for SimConfig {
             total_stones: 108,
             hand_size: 6,
             swap_threshold: 0,
+            player_swap_thresholds: Vec::new(),
             tie_break: TieBreak::Lexicographic,
             max_turns: None,
             max_consecutive_non_place_rounds: 4,
@@ -139,8 +142,14 @@ impl QwirkleSim {
 
         let player_id = self.current_player;
         let turn_index = self.turn_index;
+        let swap_threshold = self
+            .config
+            .player_swap_thresholds
+            .get(player_id)
+            .copied()
+            .unwrap_or(self.config.swap_threshold);
         let solver_cfg = SolverConfig {
-            swap_threshold: self.config.swap_threshold,
+            swap_threshold,
             tie_break: self.config.tie_break,
         };
 
@@ -413,5 +422,56 @@ mod tests {
             sim3.board().assert_cross_checks_consistent();
         }
         assert!(sim3.board().validate_full_state().is_ok());
+    }
+
+    #[test]
+    fn per_player_swap_thresholds_override_global_default() {
+        let mut sim = QwirkleSim::new(SimConfig {
+            players: 2,
+            seed: 42,
+            total_stones: 108,
+            swap_threshold: 0,
+            player_swap_thresholds: vec![20, 0],
+            ..SimConfig::default()
+        });
+        let e0 = sim.step().expect("turn 0");
+        assert!(matches!(
+            e0,
+            GenerationEvent::QwirkleTurn {
+                player_id: 0,
+                action: TurnAction::Swap { .. },
+                ..
+            }
+        ));
+        let e1 = sim.step().expect("turn 1");
+        assert!(matches!(
+            e1,
+            GenerationEvent::QwirkleTurn {
+                player_id: 1,
+                action: TurnAction::Place { .. },
+                ..
+            }
+        ));
+
+        // Empty per-player vector matches plain global swap_threshold.
+        let mut sim_global = QwirkleSim::new(SimConfig {
+            players: 2,
+            seed: 42,
+            total_stones: 108,
+            swap_threshold: 3,
+            player_swap_thresholds: Vec::new(),
+            ..SimConfig::default()
+        });
+        let mut sim_explicit = QwirkleSim::new(SimConfig {
+            players: 2,
+            seed: 42,
+            total_stones: 108,
+            swap_threshold: 0,
+            player_swap_thresholds: vec![3, 3],
+            ..SimConfig::default()
+        });
+        while sim_global.step().is_some() {}
+        while sim_explicit.step().is_some() {}
+        assert_eq!(sim_global.scores(), sim_explicit.scores());
     }
 }

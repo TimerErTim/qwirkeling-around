@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" font-family="'JetBrains Mono', 'Space Grotesk', ui-monospace, monospace">
+<rect width="100%" height="100%" fill="#141312"/>
+<rect x="16.0" y="16.0" width="1174.0" height="594.0" fill="#050504"/>
+<rect x="10.0" y="10.0" width="1174.0" height="594.0" fill="#141312" stroke="#090807" stroke-width="3"/>
+<rect x="11.5" y="11.5" width="1171.0" height="8" fill="#FFD43B"/>
+<text x="92.0" y="48" fill="#F4EFE2" font-size="20" font-weight="800" letter-spacing="0.06em">WIN RATE VS SWAP THRESHOLD (VS GREEDY T=0)</text>
+<rect x="94.0" y="62.0" width="74.8" height="22" fill="#050504"/>
+<rect x="92.0" y="60.0" width="74.8" height="22" fill="#141312" stroke="#090807" stroke-width="1.8"/>
+<rect x="98.0" y="66.0" width="10" height="10" fill="#F03E3E" stroke="#090807" stroke-width="1.2"/>
+<text x="113.0" y="75.0" fill="#F4EFE2" font-size="11" font-weight="700">2P LEX</text>
+<rect x="180.8" y="62.0" width="106.0" height="22" fill="#050504"/>
+<rect x="178.8" y="60.0" width="106.0" height="22" fill="#141312" stroke="#090807" stroke-width="1.8"/>
+<rect x="184.8" y="66.0" width="10" height="10" fill="#339AF0" stroke="#090807" stroke-width="1.2"/>
+<text x="199.8" y="75.0" fill="#F4EFE2" font-size="11" font-weight="700">2P AVOID-5</text>
+<rect x="298.8" y="62.0" width="74.8" height="22" fill="#050504"/>
+<rect x="296.8" y="60.0" width="74.8" height="22" fill="#141312" stroke="#090807" stroke-width="1.8"/>
+<rect x="302.8" y="66.0" width="10" height="10" fill="#37B24D" stroke="#090807" stroke-width="1.2"/>
+<text x="317.8" y="75.0" fill="#F4EFE2" font-size="11" font-weight="700">4P LEX</text>
+<rect x="385.6" y="62.0" width="106.0" height="22" fill="#050504"/>
+<rect x="383.6" y="60.0" width="106.0" height="22" fill="#141312" stroke="#090807" stroke-width="1.8"/>
+<rect x="389.6" y="66.0" width="10" height="10" fill="#FFD43B" stroke="#090807" stroke-width="1.2"/>
+<text x="404.6" y="75.0" fill="#F4EFE2" font-size="11" font-weight="700">4P AVOID-5</text>
+<line x1="92.0" y1="552.0" x2="1158.0" y2="552.0" stroke="#26231F" stroke-dasharray="6,4" stroke-width="1.2"/>
+<text x="80.0" y="556.0" text-anchor="end" fill="#A69C88" font-size="11" font-weight="700">0.00</text>
+<line x1="92.0" y1="460.8" x2="1158.0" y2="460.8" stroke="#26231F" stroke-dasharray="6,4" stroke-width="1.2"/>
+<text x="80.0" y="464.8" text-anchor="end" fill="#A69C88" font-size="11" font-weight="700">11.45</text>
+<line x1="92.0" y1="369.6" x2="1158.0" y2="369.6" stroke="#26231F" stroke-dasharray="6,4" stroke-width="1.2"/>
+<text x="80.0" y="373.6" text-anchor="end" fill="#A69C88" font-size="11" font-weight="700">22.90</text>
+<line x1="92.0" y1="278.4" x2="1158.0" y2="278.4" stroke="#26231F" stroke-dasharray="6,4" stroke-width="1.2"/>
+<text x="80.0" y="282.4" text-anchor="end" fill="#A69C88" font-size="11" font-weight="700">34.34</text>
+<line x1="92.0" y1="187.2" x2="1158.0" y2="187.2" stroke="#26231F" stroke-dasharray="6,4" stroke-width="1.2"/>
+<text x="80.0" y="191.2" text-anchor="end" fill="#A69C88" font-size="11" font-weight="700">45.79</text>
+<line x1="92.0" y1="96.0" x2="1158.0" y2="96.0" stroke="#26231F" stroke-dasharray="6,4" stroke-width="1.2"/>
+<text x="80.0" y="100.0" text-anchor="end" fill="#A69C88" font-size="11" font-weight="700">57.24</text>
+<path d="M92.0,96.0 L92.0,552.0 L1158.0,552.0" fill="none" stroke="#090807" stroke-width="2.5"/>
+<text x="92.0" y="574.0" text-anchor="middle" fill="#A69C88" font-size="11" font-weight="700">0</text>
+<text x="305.2" y="574.0" text-anchor="middle" fill="#A69C88" font-size="11" font-weight="700">2</text>
+<text x="518.4" y="574.0" text-anchor="middle" fill="#A69C88" font-size="11" font-weight="700">4</text>
+<text x="731.6" y="574.0" text-anchor="middle" fill="#A69C88" font-size="11" font-weight="700">6</text>
+<text x="944.8" y="574.0" text-anchor="middle" fill="#A69C88" font-size="11" font-weight="700">8</text>
+<text x="1158.0" y="574.0" text-anchor="middle" fill="#A69C88" font-size="11" font-weight="700">10</text>
+<text x="625.0" y="596.0" text-anchor="middle" fill="#F4EFE2" font-size="12" font-weight="700" letter-spacing="0.06em">SWAP THRESHOLD T</text>
+<text transform="translate(30, 324.0) rotate(-90)" text-anchor="middle" fill="#F4EFE2" font-size="12" font-weight="700" letter-spacing="0.06em">WIN RATE (%)</text>
+<polyline points="92.0,153.7 198.6,153.7 305.2,155.7 411.8,151.7 518.4,139.7 625.0,151.7 731.6,205.5 838.2,322.0 944.8,493.2 1051.4,528.1 1158.0,543.0" fill="none" stroke="#090807" stroke-width="5" stroke-linejoin="miter"/>
+<polyline points="92.0,153.7 198.6,153.7 305.2,155.7 411.8,151.7 518.4,139.7 625.0,151.7 731.6,205.5 838.2,322.0 944.8,493.2 1051.4,528.1 1158.0,543.0" fill="none" stroke="#F03E3E" stroke-width="3" stroke-linejoin="miter"/>
+<rect x="1154.0" y="539.0" width="8" height="8" fill="#F03E3E" stroke="#090807" stroke-width="1.8"/>
+<polyline points="92.0,153.7 198.6,153.7 305.2,155.7 411.8,134.8 518.4,129.8 625.0,145.7 731.6,192.5 838.2,321.0 944.8,496.2 1051.4,533.1 1158.0,542.0" fill="none" stroke="#090807" stroke-width="5" stroke-linejoin="miter"/>
+<polyline points="92.0,153.7 198.6,153.7 305.2,155.7 411.8,134.8 518.4,129.8 625.0,145.7 731.6,192.5 838.2,321.0 944.8,496.2 1051.4,533.1 1158.0,542.0" fill="none" stroke="#339AF0" stroke-width="3" stroke-linejoin="miter"/>
+<rect x="1154.0" y="538.0" width="8" height="8" fill="#339AF0" stroke="#090807" stroke-width="1.8"/>
+<polyline points="92.0,352.8 198.6,352.8 305.2,351.8 411.8,355.8 518.4,356.3 625.0,354.5 731.6,373.4 838.2,424.0 944.8,482.8 1051.4,507.2 1158.0,528.1" fill="none" stroke="#090807" stroke-width="5" stroke-linejoin="miter"/>
+<polyline points="92.0,352.8 198.6,352.8 305.2,351.8 411.8,355.8 518.4,356.3 625.0,354.5 731.6,373.4 838.2,424.0 944.8,482.8 1051.4,507.2 1158.0,528.1" fill="none" stroke="#37B24D" stroke-width="3" stroke-linejoin="miter"/>
+<rect x="1154.0" y="524.1" width="8" height="8" fill="#37B24D" stroke="#090807" stroke-width="1.8"/>
+<polyline points="92.0,352.8 198.6,352.8 305.2,351.8 411.8,340.9 518.4,342.9 625.0,346.5 731.6,384.4 838.2,420.9 944.8,488.9 1051.4,507.2 1158.0,520.6" fill="none" stroke="#090807" stroke-width="5" stroke-linejoin="miter"/>
+<polyline points="92.0,352.8 198.6,352.8 305.2,351.8 411.8,340.9 518.4,342.9 625.0,346.5 731.6,384.4 838.2,420.9 944.8,488.9 1051.4,507.2 1158.0,520.6" fill="none" stroke="#FFD43B" stroke-width="3" stroke-linejoin="miter"/>
+<rect x="1154.0" y="516.6" width="8" height="8" fill="#FFD43B" stroke="#090807" stroke-width="1.8"/>
+</svg>

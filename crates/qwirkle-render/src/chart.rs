@@ -132,7 +132,7 @@ pub fn render_line_chart_svg(
         max_y = min_y + 1.0;
     }
     let y_pad = (max_y - min_y) * 0.08;
-    let y_lo = min_y;
+    let y_lo = if min_y < 0.0 { min_y - y_pad } else { min_y };
     let y_hi = max_y + y_pad;
 
     let map_x = |x: f64| pad_l + ((x - min_x) / (max_x - min_x)) * plot_w;
@@ -246,6 +246,15 @@ pub fn render_line_chart_svg(
         pad_l + plot_w,
         pad_t + plot_h
     );
+
+    if y_lo < 0.0 && y_hi > 0.0 {
+        let py0 = map_y(0.0);
+        let _ = writeln!(
+            out,
+            r#"<line x1="{pad_l:.1}" y1="{py0:.1}" x2="{:.1}" y2="{py0:.1}" stroke="{text_hex}" stroke-dasharray="4,3" stroke-width="1.6"/>"#,
+            pad_l + plot_w
+        );
+    }
 
     // X ticks.
     let x_ticks = 5;

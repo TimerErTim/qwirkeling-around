@@ -7,9 +7,16 @@ edition.workspace = true
 name = "qwirkle"
 path = "src/main.rs"
 
+[[bin]]
+name = "swap_experiment"
+path = "src/bin/swap_experiment.rs"
+
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
 qwirkle-core = { workspace = true }
 qwirkle-render = { workspace = true }
 qwirkle-wfc = { workspace = true }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

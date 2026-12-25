@@ -328,6 +328,9 @@ dependencies = [
  "qwirkle-core",
  "qwirkle-render",
  "qwirkle-wfc",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,1409 @@
+{
+  "seeds": 200,
+  "stones": 108,
+  "max_threshold": 10,
+  "elapsed_secs": 29.6448297,
+  "competitive": [
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 0,
+      "games": 400,
+      "win_rate": 0.5,
+      "mean_margin": 0.0,
+      "margin_ci95": 2.316164130777816,
+      "mean_focal_score": 205.3675,
+      "mean_opp_score": 205.3675,
+      "mean_focal_swaps": 0.145,
+      "mean_focal_qwirkles": 4.3075,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 1,
+      "games": 400,
+      "win_rate": 0.5,
+      "mean_margin": 0.0,
+      "margin_ci95": 2.316164130777816,
+      "mean_focal_score": 205.3675,
+      "mean_opp_score": 205.3675,
+      "mean_focal_swaps": 0.145,
+      "mean_focal_qwirkles": 4.3075,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 2,
+      "games": 400,
+      "win_rate": 0.4975,
+      "mean_margin": -0.125,
+      "margin_ci95": 2.3259834856332486,
+      "mean_focal_score": 205.305,
+      "mean_opp_score": 205.43,
+      "mean_focal_swaps": 0.145,
+      "mean_focal_qwirkles": 4.3025,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 3,
+      "games": 400,
+      "win_rate": 0.5025,
+      "mean_margin": 0.195,
+      "margin_ci95": 2.2955098653141066,
+      "mean_focal_score": 205.93,
+      "mean_opp_score": 205.735,
+      "mean_focal_swaps": 0.46,
+      "mean_focal_qwirkles": 4.305,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 4,
+      "games": 400,
+      "win_rate": 0.5175,
+      "mean_margin": 2.2925,
+      "margin_ci95": 2.30091409268791,
+      "mean_focal_score": 207.075,
+      "mean_opp_score": 204.7825,
+      "mean_focal_swaps": 0.7275,
+      "mean_focal_qwirkles": 4.415,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 5,
+      "games": 400,
+      "win_rate": 0.5025,
+      "mean_margin": 0.2,
+      "margin_ci95": 2.5495393460766573,
+      "mean_focal_score": 206.4675,
+      "mean_opp_score": 206.2675,
+      "mean_focal_swaps": 1.3925,
+      "mean_focal_qwirkles": 4.495,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 6,
+      "games": 400,
+      "win_rate": 0.435,
+      "mean_margin": -4.0725,
+      "margin_ci95": 2.636257100079447,
+      "mean_focal_score": 205.1975,
+      "mean_opp_score": 209.27,
+      "mean_focal_swaps": 3.0075,
+      "mean_focal_qwirkles": 4.705,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 7,
+      "games": 400,
+      "win_rate": 0.28875,
+      "mean_margin": -16.7125,
+      "margin_ci95": 2.963622967265783,
+      "mean_focal_score": 200.26,
+      "mean_opp_score": 216.9725,
+      "mean_focal_swaps": 6.8875,
+      "mean_focal_qwirkles": 5.275,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 8,
+      "games": 400,
+      "win_rate": 0.07375,
+      "mean_margin": -51.5025,
+      "margin_ci95": 3.6053327475458223,
+      "mean_focal_score": 182.9975,
+      "mean_opp_score": 234.5,
+      "mean_focal_swaps": 13.08,
+      "mean_focal_qwirkles": 5.78,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 9,
+      "games": 400,
+      "win_rate": 0.03,
+      "mean_margin": -85.9875,
+      "margin_ci95": 4.379817007813202,
+      "mean_focal_score": 164.4675,
+      "mean_opp_score": 250.455,
+      "mean_focal_swaps": 18.255,
+      "mean_focal_qwirkles": 6.0375,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "lexicographic",
+      "threshold": 10,
+      "games": 400,
+      "win_rate": 0.01125,
+      "mean_margin": -120.705,
+      "margin_ci95": 5.003516504963142,
+      "mean_focal_score": 145.465,
+      "mean_opp_score": 266.17,
+      "mean_focal_swaps": 23.2525,
+      "mean_focal_qwirkles": 6.3175,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 0,
+      "games": 400,
+      "win_rate": 0.5,
+      "mean_margin": 0.0,
+      "margin_ci95": 2.4108557118081317,
+      "mean_focal_score": 205.4025,
+      "mean_opp_score": 205.4025,
+      "mean_focal_swaps": 0.145,
+      "mean_focal_qwirkles": 4.2575,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 1,
+      "games": 400,
+      "win_rate": 0.5,
+      "mean_margin": 0.0,
+      "margin_ci95": 2.4108557118081317,
+      "mean_focal_score": 205.4025,
+      "mean_opp_score": 205.4025,
+      "mean_focal_swaps": 0.145,
+      "mean_focal_qwirkles": 4.2575,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 2,
+      "games": 400,
+      "win_rate": 0.4975,
+      "mean_margin": -0.125,
+      "margin_ci95": 2.4202909242268245,
+      "mean_focal_score": 205.34,
+      "mean_opp_score": 205.465,
+      "mean_focal_swaps": 0.145,
+      "mean_focal_qwirkles": 4.2525,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 3,
+      "games": 400,
+      "win_rate": 0.52375,
+      "mean_margin": 1.5675,
+      "margin_ci95": 2.3365171994516394,
+      "mean_focal_score": 206.705,
+      "mean_opp_score": 205.1375,
+      "mean_focal_swaps": 0.46,
+      "mean_focal_qwirkles": 4.3475,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 4,
+      "games": 400,
+      "win_rate": 0.53,
+      "mean_margin": 2.7675,
+      "margin_ci95": 2.372721325819787,
+      "mean_focal_score": 207.45,
+      "mean_opp_score": 204.6825,
+      "mean_focal_swaps": 0.725,
+      "mean_focal_qwirkles": 4.4575,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 5,
+      "games": 400,
+      "win_rate": 0.51,
+      "mean_margin": 1.33,
+      "margin_ci95": 2.4756815956029197,
+      "mean_focal_score": 206.6725,
+      "mean_opp_score": 205.3425,
+      "mean_focal_swaps": 1.395,
+      "mean_focal_qwirkles": 4.525,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 6,
+      "games": 400,
+      "win_rate": 0.45125,
+      "mean_margin": -3.2225,
+      "margin_ci95": 2.5821066707482894,
+      "mean_focal_score": 205.985,
+      "mean_opp_score": 209.2075,
+      "mean_focal_swaps": 2.9975,
+      "mean_focal_qwirkles": 4.77,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 7,
+      "games": 400,
+      "win_rate": 0.29,
+      "mean_margin": -16.875,
+      "margin_ci95": 3.038628825696037,
+      "mean_focal_score": 200.365,
+      "mean_opp_score": 217.24,
+      "mean_focal_swaps": 6.89,
+      "mean_focal_qwirkles": 5.275,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 8,
+      "games": 400,
+      "win_rate": 0.07,
+      "mean_margin": -53.1075,
+      "margin_ci95": 3.5857326196782386,
+      "mean_focal_score": 181.8225,
+      "mean_opp_score": 234.93,
+      "mean_focal_swaps": 12.98,
+      "mean_focal_qwirkles": 5.7,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 9,
+      "games": 400,
+      "win_rate": 0.02375,
+      "mean_margin": -87.3825,
+      "margin_ci95": 4.348194719428993,
+      "mean_focal_score": 162.7325,
+      "mean_opp_score": 250.115,
+      "mean_focal_swaps": 18.29,
+      "mean_focal_qwirkles": 5.9175,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 2,
+      "tie_break": "avoid_five_line",
+      "threshold": 10,
+      "games": 400,
+      "win_rate": 0.0125,
+      "mean_margin": -120.045,
+      "margin_ci95": 5.099444965807382,
+      "mean_focal_score": 145.66,
+      "mean_opp_score": 265.705,
+      "mean_focal_swaps": 23.085,
+      "mean_focal_qwirkles": 6.2575,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 0,
+      "games": 800,
+      "win_rate": 0.25,
+      "mean_margin": 0.0,
+      "margin_ci95": 1.0130470842651482,
+      "mean_focal_score": 102.145,
+      "mean_opp_score": 102.14499999999998,
+      "mean_focal_swaps": 0.035,
+      "mean_focal_qwirkles": 2.26875,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 1,
+      "games": 800,
+      "win_rate": 0.25,
+      "mean_margin": 0.0,
+      "margin_ci95": 1.0130470842651482,
+      "mean_focal_score": 102.145,
+      "mean_opp_score": 102.14499999999998,
+      "mean_focal_swaps": 0.035,
+      "mean_focal_qwirkles": 2.26875,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 2,
+      "games": 800,
+      "win_rate": 0.25125,
+      "mean_margin": 0.017916666666666678,
+      "margin_ci95": 1.0134289038447795,
+      "mean_focal_score": 102.15125,
+      "mean_opp_score": 102.13333333333333,
+      "mean_focal_swaps": 0.035,
+      "mean_focal_qwirkles": 2.27,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 3,
+      "games": 800,
+      "win_rate": 0.24625,
+      "mean_margin": -0.09333333333333346,
+      "margin_ci95": 1.0280338235113717,
+      "mean_focal_score": 102.1925,
+      "mean_opp_score": 102.28583333333337,
+      "mean_focal_swaps": 0.20125,
+      "mean_focal_qwirkles": 2.3025,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 4,
+      "games": 800,
+      "win_rate": 0.245625,
+      "mean_margin": -0.05624999999999998,
+      "margin_ci95": 1.0199424303939741,
+      "mean_focal_score": 102.255,
+      "mean_opp_score": 102.31125,
+      "mean_focal_swaps": 0.3325,
+      "mean_focal_qwirkles": 2.30625,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 5,
+      "games": 800,
+      "win_rate": 0.24791666666666667,
+      "mean_margin": -0.3266666666666669,
+      "margin_ci95": 1.046675806193472,
+      "mean_focal_score": 102.3225,
+      "mean_opp_score": 102.64916666666673,
+      "mean_focal_swaps": 0.54375,
+      "mean_focal_qwirkles": 2.37375,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 6,
+      "games": 800,
+      "win_rate": 0.22416666666666668,
+      "mean_margin": -1.7558333333333354,
+      "margin_ci95": 1.1070915674740172,
+      "mean_focal_score": 101.36,
+      "mean_opp_score": 103.1158333333334,
+      "mean_focal_swaps": 1.24875,
+      "mean_focal_qwirkles": 2.50125,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 7,
+      "games": 800,
+      "win_rate": 0.160625,
+      "mean_margin": -9.336666666666666,
+      "margin_ci95": 1.291549051979778,
+      "mean_focal_score": 95.72875,
+      "mean_opp_score": 105.06541666666679,
+      "mean_focal_swaps": 2.9,
+      "mean_focal_qwirkles": 2.5975,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 8,
+      "games": 800,
+      "win_rate": 0.086875,
+      "mean_margin": -19.597083333333345,
+      "margin_ci95": 1.4464126276413283,
+      "mean_focal_score": 88.93,
+      "mean_opp_score": 108.52708333333331,
+      "mean_focal_swaps": 4.76375,
+      "mean_focal_qwirkles": 2.85875,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 9,
+      "games": 800,
+      "win_rate": 0.05625,
+      "mean_margin": -28.664583333333358,
+      "margin_ci95": 1.630666506508772,
+      "mean_focal_score": 81.94875,
+      "mean_opp_score": 110.61333333333343,
+      "mean_focal_swaps": 6.29,
+      "mean_focal_qwirkles": 3.0475,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "lexicographic",
+      "threshold": 10,
+      "games": 800,
+      "win_rate": 0.03,
+      "mean_margin": -38.04124999999997,
+      "margin_ci95": 1.6093981188735493,
+      "mean_focal_score": 74.21,
+      "mean_opp_score": 112.25124999999993,
+      "mean_focal_swaps": 7.51125,
+      "mean_focal_qwirkles": 3.1,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 0,
+      "games": 800,
+      "win_rate": 0.25,
+      "mean_margin": -3.730349362740526e-16,
+      "margin_ci95": 1.0095182867022299,
+      "mean_focal_score": 102.3425,
+      "mean_opp_score": 102.34249999999994,
+      "mean_focal_swaps": 0.035,
+      "mean_focal_qwirkles": 2.265,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 1,
+      "games": 800,
+      "win_rate": 0.25,
+      "mean_margin": -3.730349362740526e-16,
+      "margin_ci95": 1.0095182867022299,
+      "mean_focal_score": 102.3425,
+      "mean_opp_score": 102.34249999999994,
+      "mean_focal_swaps": 0.035,
+      "mean_focal_qwirkles": 2.265,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 2,
+      "games": 800,
+      "win_rate": 0.25125,
+      "mean_margin": 0.06916666666666631,
+      "margin_ci95": 1.0098362627597006,
+      "mean_focal_score": 102.40375,
+      "mean_opp_score": 102.33458333333328,
+      "mean_focal_swaps": 0.035,
+      "mean_focal_qwirkles": 2.27,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 3,
+      "games": 800,
+      "win_rate": 0.265,
+      "mean_margin": 0.12416666666666579,
+      "margin_ci95": 1.020218939884807,
+      "mean_focal_score": 102.49875,
+      "mean_opp_score": 102.37458333333329,
+      "mean_focal_swaps": 0.20125,
+      "mean_focal_qwirkles": 2.3125,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 4,
+      "games": 800,
+      "win_rate": 0.2625,
+      "mean_margin": 0.207083333333333,
+      "margin_ci95": 1.009620228899139,
+      "mean_focal_score": 102.55875,
+      "mean_opp_score": 102.35166666666659,
+      "mean_focal_swaps": 0.33375,
+      "mean_focal_qwirkles": 2.32375,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 5,
+      "games": 800,
+      "win_rate": 0.2579166666666667,
+      "mean_margin": -0.24750000000000064,
+      "margin_ci95": 1.0047014370440532,
+      "mean_focal_score": 102.29375,
+      "mean_opp_score": 102.54124999999996,
+      "mean_focal_swaps": 0.54125,
+      "mean_focal_qwirkles": 2.345,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 6,
+      "games": 800,
+      "win_rate": 0.21041666666666667,
+      "mean_margin": -2.238333333333335,
+      "margin_ci95": 1.0492862264617866,
+      "mean_focal_score": 100.89875,
+      "mean_opp_score": 103.13708333333332,
+      "mean_focal_swaps": 1.25,
+      "mean_focal_qwirkles": 2.45125,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 7,
+      "games": 800,
+      "win_rate": 0.16458333333333333,
+      "mean_margin": -8.79625,
+      "margin_ci95": 1.2414221189882237,
+      "mean_focal_score": 95.8475,
+      "mean_opp_score": 104.64374999999998,
+      "mean_focal_swaps": 2.7975,
+      "mean_focal_qwirkles": 2.5825,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 8,
+      "games": 800,
+      "win_rate": 0.07916666666666666,
+      "mean_margin": -20.051666666666698,
+      "margin_ci95": 1.4154191894245067,
+      "mean_focal_score": 88.42375,
+      "mean_opp_score": 108.47541666666667,
+      "mean_focal_swaps": 4.7275,
+      "mean_focal_qwirkles": 2.8075,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 9,
+      "games": 800,
+      "win_rate": 0.05625,
+      "mean_margin": -29.137083333333365,
+      "margin_ci95": 1.6295323199905198,
+      "mean_focal_score": 81.57,
+      "mean_opp_score": 110.70708333333343,
+      "mean_focal_swaps": 6.2675,
+      "mean_focal_qwirkles": 2.97875,
+      "stall_rate": 1.0
+    },
+    {
+      "players": 4,
+      "tie_break": "avoid_five_line",
+      "threshold": 10,
+      "games": 800,
+      "win_rate": 0.039375,
+      "mean_margin": -37.799999999999976,
+      "margin_ci95": 1.6690675171663862,
+      "mean_focal_score": 74.21625,
+      "mean_opp_score": 112.01624999999991,
+      "mean_focal_swaps": 7.4625,
+      "mean_focal_qwirkles": 3.065,
+      "stall_rate": 1.0
+    }
+  ],
+  "round_robin_2p": {
+    "seeds": 100,
+    "thresholds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "matrix": [
+      {
+        "t_a": 0,
+        "t_b": 0,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 0,
+        "t_b": 1,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 0,
+        "t_b": 2,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.11
+      },
+      {
+        "t_a": 0,
+        "t_b": 3,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.305
+      },
+      {
+        "t_a": 0,
+        "t_b": 4,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.12
+      },
+      {
+        "t_a": 0,
+        "t_b": 5,
+        "win_rate_a": 0.4725,
+        "mean_margin_a": -0.575
+      },
+      {
+        "t_a": 0,
+        "t_b": 6,
+        "win_rate_a": 0.5525,
+        "mean_margin_a": 4.035
+      },
+      {
+        "t_a": 0,
+        "t_b": 7,
+        "win_rate_a": 0.81,
+        "mean_margin_a": 21.74
+      },
+      {
+        "t_a": 0,
+        "t_b": 8,
+        "win_rate_a": 0.92,
+        "mean_margin_a": 49.99
+      },
+      {
+        "t_a": 1,
+        "t_b": 0,
+        "win_rate_a": 0.5,
+        "mean_margin_a": -0.0
+      },
+      {
+        "t_a": 1,
+        "t_b": 1,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 1,
+        "t_b": 2,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.11
+      },
+      {
+        "t_a": 1,
+        "t_b": 3,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.305
+      },
+      {
+        "t_a": 1,
+        "t_b": 4,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.12
+      },
+      {
+        "t_a": 1,
+        "t_b": 5,
+        "win_rate_a": 0.4725,
+        "mean_margin_a": -0.575
+      },
+      {
+        "t_a": 1,
+        "t_b": 6,
+        "win_rate_a": 0.5525,
+        "mean_margin_a": 4.035
+      },
+      {
+        "t_a": 1,
+        "t_b": 7,
+        "win_rate_a": 0.81,
+        "mean_margin_a": 21.74
+      },
+      {
+        "t_a": 1,
+        "t_b": 8,
+        "win_rate_a": 0.92,
+        "mean_margin_a": 49.99
+      },
+      {
+        "t_a": 2,
+        "t_b": 0,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.11
+      },
+      {
+        "t_a": 2,
+        "t_b": 1,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.11
+      },
+      {
+        "t_a": 2,
+        "t_b": 2,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 2,
+        "t_b": 3,
+        "win_rate_a": 0.5,
+        "mean_margin_a": -0.145
+      },
+      {
+        "t_a": 2,
+        "t_b": 4,
+        "win_rate_a": 0.51,
+        "mean_margin_a": 0.28
+      },
+      {
+        "t_a": 2,
+        "t_b": 5,
+        "win_rate_a": 0.4725,
+        "mean_margin_a": -0.535
+      },
+      {
+        "t_a": 2,
+        "t_b": 6,
+        "win_rate_a": 0.5575,
+        "mean_margin_a": 4.175
+      },
+      {
+        "t_a": 2,
+        "t_b": 7,
+        "win_rate_a": 0.81,
+        "mean_margin_a": 21.88
+      },
+      {
+        "t_a": 2,
+        "t_b": 8,
+        "win_rate_a": 0.92,
+        "mean_margin_a": 50.07
+      },
+      {
+        "t_a": 3,
+        "t_b": 0,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.305
+      },
+      {
+        "t_a": 3,
+        "t_b": 1,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.305
+      },
+      {
+        "t_a": 3,
+        "t_b": 2,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.145
+      },
+      {
+        "t_a": 3,
+        "t_b": 3,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 3,
+        "t_b": 4,
+        "win_rate_a": 0.5225,
+        "mean_margin_a": 0.905
+      },
+      {
+        "t_a": 3,
+        "t_b": 5,
+        "win_rate_a": 0.46,
+        "mean_margin_a": -0.535
+      },
+      {
+        "t_a": 3,
+        "t_b": 6,
+        "win_rate_a": 0.55,
+        "mean_margin_a": 3.615
+      },
+      {
+        "t_a": 3,
+        "t_b": 7,
+        "win_rate_a": 0.73,
+        "mean_margin_a": 17.155
+      },
+      {
+        "t_a": 3,
+        "t_b": 8,
+        "win_rate_a": 0.89,
+        "mean_margin_a": 49.455
+      },
+      {
+        "t_a": 4,
+        "t_b": 0,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.12
+      },
+      {
+        "t_a": 4,
+        "t_b": 1,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.12
+      },
+      {
+        "t_a": 4,
+        "t_b": 2,
+        "win_rate_a": 0.49,
+        "mean_margin_a": -0.28
+      },
+      {
+        "t_a": 4,
+        "t_b": 3,
+        "win_rate_a": 0.47750000000000004,
+        "mean_margin_a": -0.905
+      },
+      {
+        "t_a": 4,
+        "t_b": 4,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 4,
+        "t_b": 5,
+        "win_rate_a": 0.52,
+        "mean_margin_a": 0.945
+      },
+      {
+        "t_a": 4,
+        "t_b": 6,
+        "win_rate_a": 0.5375,
+        "mean_margin_a": 1.185
+      },
+      {
+        "t_a": 4,
+        "t_b": 7,
+        "win_rate_a": 0.625,
+        "mean_margin_a": 10.485
+      },
+      {
+        "t_a": 4,
+        "t_b": 8,
+        "win_rate_a": 0.6775,
+        "mean_margin_a": 23.79
+      },
+      {
+        "t_a": 5,
+        "t_b": 0,
+        "win_rate_a": 0.5275000000000001,
+        "mean_margin_a": 0.575
+      },
+      {
+        "t_a": 5,
+        "t_b": 1,
+        "win_rate_a": 0.5275000000000001,
+        "mean_margin_a": 0.575
+      },
+      {
+        "t_a": 5,
+        "t_b": 2,
+        "win_rate_a": 0.5275000000000001,
+        "mean_margin_a": 0.535
+      },
+      {
+        "t_a": 5,
+        "t_b": 3,
+        "win_rate_a": 0.54,
+        "mean_margin_a": 0.535
+      },
+      {
+        "t_a": 5,
+        "t_b": 4,
+        "win_rate_a": 0.48,
+        "mean_margin_a": -0.945
+      },
+      {
+        "t_a": 5,
+        "t_b": 5,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 5,
+        "t_b": 6,
+        "win_rate_a": 0.505,
+        "mean_margin_a": 0.275
+      },
+      {
+        "t_a": 5,
+        "t_b": 7,
+        "win_rate_a": 0.5275,
+        "mean_margin_a": 1.66
+      },
+      {
+        "t_a": 5,
+        "t_b": 8,
+        "win_rate_a": 0.545,
+        "mean_margin_a": 4.475
+      },
+      {
+        "t_a": 6,
+        "t_b": 0,
+        "win_rate_a": 0.4475,
+        "mean_margin_a": -4.035
+      },
+      {
+        "t_a": 6,
+        "t_b": 1,
+        "win_rate_a": 0.4475,
+        "mean_margin_a": -4.035
+      },
+      {
+        "t_a": 6,
+        "t_b": 2,
+        "win_rate_a": 0.4425,
+        "mean_margin_a": -4.175
+      },
+      {
+        "t_a": 6,
+        "t_b": 3,
+        "win_rate_a": 0.44999999999999996,
+        "mean_margin_a": -3.615
+      },
+      {
+        "t_a": 6,
+        "t_b": 4,
+        "win_rate_a": 0.4625,
+        "mean_margin_a": -1.185
+      },
+      {
+        "t_a": 6,
+        "t_b": 5,
+        "win_rate_a": 0.495,
+        "mean_margin_a": -0.275
+      },
+      {
+        "t_a": 6,
+        "t_b": 6,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 6,
+        "t_b": 7,
+        "win_rate_a": 0.5075,
+        "mean_margin_a": 0.475
+      },
+      {
+        "t_a": 6,
+        "t_b": 8,
+        "win_rate_a": 0.515,
+        "mean_margin_a": 2.495
+      },
+      {
+        "t_a": 7,
+        "t_b": 0,
+        "win_rate_a": 0.18999999999999995,
+        "mean_margin_a": -21.74
+      },
+      {
+        "t_a": 7,
+        "t_b": 1,
+        "win_rate_a": 0.18999999999999995,
+        "mean_margin_a": -21.74
+      },
+      {
+        "t_a": 7,
+        "t_b": 2,
+        "win_rate_a": 0.18999999999999995,
+        "mean_margin_a": -21.88
+      },
+      {
+        "t_a": 7,
+        "t_b": 3,
+        "win_rate_a": 0.27,
+        "mean_margin_a": -17.155
+      },
+      {
+        "t_a": 7,
+        "t_b": 4,
+        "win_rate_a": 0.375,
+        "mean_margin_a": -10.485
+      },
+      {
+        "t_a": 7,
+        "t_b": 5,
+        "win_rate_a": 0.47250000000000003,
+        "mean_margin_a": -1.66
+      },
+      {
+        "t_a": 7,
+        "t_b": 6,
+        "win_rate_a": 0.49250000000000005,
+        "mean_margin_a": -0.475
+      },
+      {
+        "t_a": 7,
+        "t_b": 7,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      },
+      {
+        "t_a": 7,
+        "t_b": 8,
+        "win_rate_a": 0.51,
+        "mean_margin_a": 0.965
+      },
+      {
+        "t_a": 8,
+        "t_b": 0,
+        "win_rate_a": 0.07999999999999996,
+        "mean_margin_a": -49.99
+      },
+      {
+        "t_a": 8,
+        "t_b": 1,
+        "win_rate_a": 0.07999999999999996,
+        "mean_margin_a": -49.99
+      },
+      {
+        "t_a": 8,
+        "t_b": 2,
+        "win_rate_a": 0.07999999999999996,
+        "mean_margin_a": -50.07
+      },
+      {
+        "t_a": 8,
+        "t_b": 3,
+        "win_rate_a": 0.10999999999999999,
+        "mean_margin_a": -49.455
+      },
+      {
+        "t_a": 8,
+        "t_b": 4,
+        "win_rate_a": 0.3225,
+        "mean_margin_a": -23.79
+      },
+      {
+        "t_a": 8,
+        "t_b": 5,
+        "win_rate_a": 0.45499999999999996,
+        "mean_margin_a": -4.475
+      },
+      {
+        "t_a": 8,
+        "t_b": 6,
+        "win_rate_a": 0.485,
+        "mean_margin_a": -2.495
+      },
+      {
+        "t_a": 8,
+        "t_b": 7,
+        "win_rate_a": 0.49,
+        "mean_margin_a": -0.965
+      },
+      {
+        "t_a": 8,
+        "t_b": 8,
+        "win_rate_a": 0.5,
+        "mean_margin_a": 0.0
+      }
+    ],
+    "avg_win_rate": [
+      [
+        0,
+        0.5937500000000001
+      ],
+      [
+        1,
+        0.5937500000000001
+      ],
+      [
+        2,
+        0.5975
+      ],
+      [
+        3,
+        0.5828125
+      ],
+      [
+        4,
+        0.5396875
+      ],
+      [
+        5,
+        0.5225000000000001
+      ],
+      [
+        6,
+        0.4709375
+      ],
+      [
+        7,
+        0.33625000000000005
+      ],
+      [
+        8,
+        0.2628125
+      ]
+    ],
+    "condorcet_winner": null
+  },
+  "self_play_4p": [
+    {
+      "stones": 108,
+      "threshold": 0,
+      "games": 100,
+      "mean_table_score": 409.0,
+      "mean_tiles_placed": 102.94,
+      "mean_qwirkles": 8.88,
+      "mean_compactness": 2.660617458755745,
+      "mean_turns": 49.98,
+      "early_stall_rate": 0.01
+    },
+    {
+      "stones": 108,
+      "threshold": 1,
+      "games": 100,
+      "mean_table_score": 409.0,
+      "mean_tiles_placed": 102.94,
+      "mean_qwirkles": 8.88,
+      "mean_compactness": 2.660617458755745,
+      "mean_turns": 49.98,
+      "early_stall_rate": 0.01
+    },
+    {
+      "stones": 108,
+      "threshold": 2,
+      "games": 100,
+      "mean_table_score": 409.0,
+      "mean_tiles_placed": 102.94,
+      "mean_qwirkles": 8.88,
+      "mean_compactness": 2.660617458755745,
+      "mean_turns": 49.98,
+      "early_stall_rate": 0.01
+    },
+    {
+      "stones": 108,
+      "threshold": 3,
+      "games": 100,
+      "mean_table_score": 418.17,
+      "mean_tiles_placed": 102.66,
+      "mean_qwirkles": 9.94,
+      "mean_compactness": 2.699460917152257,
+      "mean_turns": 50.71,
+      "early_stall_rate": 0.02
+    },
+    {
+      "stones": 108,
+      "threshold": 4,
+      "games": 100,
+      "mean_table_score": 388.88,
+      "mean_tiles_placed": 96.61,
+      "mean_qwirkles": 9.4,
+      "mean_compactness": 2.5386970550476557,
+      "mean_turns": 53.01,
+      "early_stall_rate": 0.06
+    },
+    {
+      "stones": 108,
+      "threshold": 5,
+      "games": 100,
+      "mean_table_score": 105.91,
+      "mean_tiles_placed": 26.82,
+      "mean_qwirkles": 2.51,
+      "mean_compactness": 0.7001246070387862,
+      "mean_turns": 27.06,
+      "early_stall_rate": 0.74
+    },
+    {
+      "stones": 108,
+      "threshold": 6,
+      "games": 100,
+      "mean_table_score": 7.9,
+      "mean_tiles_placed": 2.09,
+      "mean_qwirkles": 0.19,
+      "mean_compactness": 0.05359477124183007,
+      "mean_turns": 16.89,
+      "early_stall_rate": 0.98
+    },
+    {
+      "stones": 108,
+      "threshold": 7,
+      "games": 100,
+      "mean_table_score": 8.71,
+      "mean_tiles_placed": 2.04,
+      "mean_qwirkles": 0.24,
+      "mean_compactness": 0.05830065359477125,
+      "mean_turns": 17.19,
+      "early_stall_rate": 0.98
+    },
+    {
+      "stones": 108,
+      "threshold": 8,
+      "games": 100,
+      "mean_table_score": 8.8,
+      "mean_tiles_placed": 2.04,
+      "mean_qwirkles": 0.26,
+      "mean_compactness": 0.059684165599658556,
+      "mean_turns": 17.35,
+      "early_stall_rate": 0.98
+    },
+    {
+      "stones": 108,
+      "threshold": 9,
+      "games": 100,
+      "mean_table_score": 9.99,
+      "mean_tiles_placed": 2.04,
+      "mean_qwirkles": 0.34,
+      "mean_compactness": 0.06728354978354979,
+      "mean_turns": 17.44,
+      "early_stall_rate": 0.98
+    },
+    {
+      "stones": 108,
+      "threshold": 10,
+      "games": 100,
+      "mean_table_score": 9.07,
+      "mean_tiles_placed": 2.02,
+      "mean_qwirkles": 0.37,
+      "mean_compactness": 0.06217484008528785,
+      "mean_turns": 17.77,
+      "early_stall_rate": 0.98
+    },
+    {
+      "stones": 216,
+      "threshold": 0,
+      "games": 100,
+      "mean_table_score": 881.32,
+      "mean_tiles_placed": 210.76,
+      "mean_qwirkles": 20.5,
+      "mean_compactness": 2.7923402833877535,
+      "mean_turns": 102.35,
+      "early_stall_rate": 0.0
+    },
+    {
+      "stones": 216,
+      "threshold": 1,
+      "games": 100,
+      "mean_table_score": 881.32,
+      "mean_tiles_placed": 210.76,
+      "mean_qwirkles": 20.5,
+      "mean_compactness": 2.7923402833877535,
+      "mean_turns": 102.35,
+      "early_stall_rate": 0.0
+    },
+    {
+      "stones": 216,
+      "threshold": 2,
+      "games": 100,
+      "mean_table_score": 881.32,
+      "mean_tiles_placed": 210.76,
+      "mean_qwirkles": 20.5,
+      "mean_compactness": 2.7923402833877535,
+      "mean_turns": 102.35,
+      "early_stall_rate": 0.0
+    },
+    {
+      "stones": 216,
+      "threshold": 3,
+      "games": 100,
+      "mean_table_score": 881.86,
+      "mean_tiles_placed": 210.81,
+      "mean_qwirkles": 20.97,
+      "mean_compactness": 2.7846978111400262,
+      "mean_turns": 103.12,
+      "early_stall_rate": 0.0
+    },
+    {
+      "stones": 216,
+      "threshold": 4,
+      "games": 100,
+      "mean_table_score": 748.55,
+      "mean_tiles_placed": 181.42,
+      "mean_qwirkles": 17.45,
+      "mean_compactness": 2.3952848929660018,
+      "mean_turns": 94.08,
+      "early_stall_rate": 0.14
+    },
+    {
+      "stones": 216,
+      "threshold": 5,
+      "games": 100,
+      "mean_table_score": 252.36,
+      "mean_tiles_placed": 61.17,
+      "mean_qwirkles": 5.92,
+      "mean_compactness": 0.8094756622855438,
+      "mean_turns": 42.88,
+      "early_stall_rate": 0.71
+    },
+    {
+      "stones": 216,
+      "threshold": 6,
+      "games": 100,
+      "mean_table_score": 0.0,
+      "mean_tiles_placed": 0.0,
+      "mean_qwirkles": 0.0,
+      "mean_compactness": 0.0,
+      "mean_turns": 16.0,
+      "early_stall_rate": 1.0
+    },
+    {
+      "stones": 216,
+      "threshold": 7,
+      "games": 100,
+      "mean_table_score": 0.0,
+      "mean_tiles_placed": 0.0,
+      "mean_qwirkles": 0.0,
+      "mean_compactness": 0.0,
+      "mean_turns": 16.0,
+      "early_stall_rate": 1.0
+    },
+    {
+      "stones": 216,
+      "threshold": 8,
+      "games": 100,
+      "mean_table_score": 0.0,
+      "mean_tiles_placed": 0.0,
+      "mean_qwirkles": 0.0,
+      "mean_compactness": 0.0,
+      "mean_turns": 16.0,
+      "early_stall_rate": 1.0
+    },
+    {
+      "stones": 216,
+      "threshold": 9,
+      "games": 100,
+      "mean_table_score": 0.0,
+      "mean_tiles_placed": 0.0,
+      "mean_qwirkles": 0.0,
+      "mean_compactness": 0.0,
+      "mean_turns": 16.0,
+      "early_stall_rate": 1.0
+    },
+    {
+      "stones": 216,
+      "threshold": 10,
+      "games": 100,
+      "mean_table_score": 0.0,
+      "mean_tiles_placed": 0.0,
+      "mean_qwirkles": 0.0,
+      "mean_compactness": 0.0,
+      "mean_turns": 16.0,
+      "early_stall_rate": 1.0
+    }
+  ]
+}
