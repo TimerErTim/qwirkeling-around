@@ -1,0 +1,38 @@
+[tools]
+rust = "nightly"
+
+[env]
+RUST_LOG = "info"
+
+[tasks.build]
+description = "Build workspace in release mode"
+dir = "{{ config_root }}"
+run = "cargo build --release --workspace"
+
+[tasks.sim]
+description = "Run a deterministic Qwirkle simulation"
+dir = "{{ config_root }}"
+raw_args = true
+run = 'cargo run --release -p qwirkle-cli -- --players 4 --seed 42 --total-stones 108 --out out/output.json "$@"'
+
+[tasks.test]
+description = "Run workspace tests in release mode"
+dir = "{{ config_root }}"
+run = "cargo test --release --workspace"
+
+[tasks.bench]
+description = "Run workspace benchmarks"
+dir = "{{ config_root }}"
+run = "cargo bench --workspace"
+
+[tasks."fmt:rust"]
+description = "Format all Rust crates"
+dir = "{{ config_root }}"
+raw_args = true
+run = "cargo fmt --all"
+
+[tasks."clippy:rust"]
+description = "Run Clippy lints across all targets in release mode"
+dir = "{{ config_root }}"
+raw_args = true
+run = "cargo clippy --release --workspace --all-targets -- -D warnings"

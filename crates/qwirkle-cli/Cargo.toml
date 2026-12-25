@@ -1,0 +1,11 @@
+[package]
+name = "qwirkle-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "qwirkle"
+path = "src/main.rs"
+
+[dependencies]
+qwirkle-core = { workspace = true }
