@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Hard offset shadow -->
+  <rect x="9" y="9" width="50" height="50" rx="4" fill="#090807"/>
+  <!-- Dark slate tile body -->
+  <rect x="4" y="4" width="50" height="50" rx="4" fill="#201E1B" stroke="#090807" stroke-width="4.5"/>
+  <!-- Top + left bevel highlight -->
+  <path d="M9.5,48.5 L9.5,9.5 L48.5,9.5" fill="none" stroke="#3A352E" stroke-width="2.5" stroke-linecap="square"/>
+  <!-- Four corner color pips -->
+  <rect x="11" y="11" width="6" height="6" fill="#F03E3E"/>
+  <rect x="41" y="11" width="6" height="6" fill="#22D3EE"/>
+  <rect x="11" y="41" width="6" height="6" fill="#37B24D"/>
+  <rect x="41" y="41" width="6" height="6" fill="#AE3EC9"/>
+  <!-- Gold 4-point Qwirkle star relief shadow -->
+  <polygon points="31,13 35.8,26.2 49,31 35.8,35.8 31,49 26.2,35.8 13,31 26.2,26.2" fill="#090807"/>
+  <!-- Gold 4-point Qwirkle star -->
+  <polygon points="29,11 33.8,24.2 47,29 33.8,33.8 29,47 24.2,33.8 11,29 24.2,24.2" fill="#FFD43B"/>
+</svg>

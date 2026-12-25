@@ -878,13 +878,20 @@ async function boot() {
     $("sim-players-val").textContent = params.get("players");
   }
   if (params.has("stones")) {
-    $("sim-stones").value = params.get("stones");
-    $("sim-stones-val").textContent = params.get("stones");
+    const raw = Number(params.get("stones"));
+    if (Number.isFinite(raw)) {
+      const clamped = Math.max(36, Math.min(2048, Math.round(raw)));
+      $("sim-stones").value = String(clamped);
+      $("sim-stones-val").textContent = String(clamped);
+    }
   }
   if (params.has("size")) {
-    const s = params.get("size");
-    $("wfc-size").value = s;
-    $("wfc-size-val").textContent = `${s}\u00d7${s}`;
+    const raw = Number(params.get("size"));
+    if (Number.isFinite(raw)) {
+      const clamped = Math.max(8, Math.min(64, Math.round(raw / 2) * 2));
+      $("wfc-size").value = String(clamped);
+      $("wfc-size-val").textContent = `${clamped}\u00d7${clamped}`;
+    }
   }
   if (params.get("guide") === "uniform" || params.get("guide") === "affinity") {
     $("wfc-guide").value = params.get("guide");

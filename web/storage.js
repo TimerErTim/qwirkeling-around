@@ -64,13 +64,13 @@ export function loadSettings() {
     if (data.mode === "sim" || data.mode === "wfc") base.mode = data.mode;
     if (data.sim && typeof data.sim === "object") {
       base.sim.players = Math.round(clampNum(data.sim.players, 1, 12, base.sim.players));
-      base.sim.stones = Math.round(clampNum(data.sim.stones, 36, 1500, base.sim.stones));
+      base.sim.stones = Math.round(clampNum(data.sim.stones, 36, 2048, base.sim.stones));
       base.sim.seed = parseSeed(data.sim.seed);
       base.sim.tiebreak = data.sim.tiebreak === "avoid5" ? "avoid5" : "lex";
       base.sim.swap = Math.round(clampNum(data.sim.swap, 0, 12, base.sim.swap));
     }
     if (data.wfc && typeof data.wfc === "object") {
-      base.wfc.size = Math.round(clampNum(data.wfc.size, 8, 48, base.wfc.size));
+      base.wfc.size = Math.round(clampNum(data.wfc.size, 8, 64, base.wfc.size));
       base.wfc.selection = data.wfc.selection === "global" ? "global" : "frontier";
       base.wfc.guide = data.wfc.guide === "uniform" ? "uniform" : "affinity";
       base.wfc.emptyWeight = clampNum(data.wfc.emptyWeight, 0.5, 12, base.wfc.emptyWeight);

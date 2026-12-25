@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QWIRKELING AROUND // Interactive Solver &amp; WFC Viewer</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -17,11 +19,13 @@
 
   <main class="workspace">
     <aside class="panel controls-panel">
-      <div class="panel-stripe"></div>
-      <div class="tabs" role="tablist">
-        <button class="tab active" data-mode="sim" type="button">SOLVER</button>
-        <button class="tab" data-mode="wfc" type="button">WFC</button>
-        <button class="tab" data-mode="trace" type="button">TRACE</button>
+      <div class="panel-header">
+        <div class="panel-stripe"></div>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-mode="sim" type="button">SOLVER</button>
+          <button class="tab" data-mode="wfc" type="button">WFC</button>
+          <button class="tab" data-mode="trace" type="button">TRACE</button>
+        </div>
       </div>
 
       <section id="params-sim" class="param-group">
@@ -31,7 +35,7 @@
         </div>
         <div class="field-row">
           <label for="sim-stones">STONES <span id="sim-stones-val" class="val">144</span></label>
-          <input id="sim-stones" type="range" min="36" max="1500" step="12" value="144" />
+          <input id="sim-stones" type="range" min="36" max="2048" step="4" value="144" />
         </div>
         <div class="field-row inline">
           <label for="sim-seed">SEED</label>
@@ -57,7 +61,7 @@
       <section id="params-wfc" class="param-group hidden">
         <div class="field-row">
           <label for="wfc-size">GRID <span id="wfc-size-val" class="val">18&times;18</span></label>
-          <input id="wfc-size" type="range" min="8" max="48" step="2" value="18" />
+          <input id="wfc-size" type="range" min="8" max="64" step="2" value="18" />
         </div>
         <div class="field-row inline">
           <label for="wfc-mode">SELECTION</label>
