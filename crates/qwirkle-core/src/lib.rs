@@ -11,7 +11,7 @@ pub mod solver;
 
 pub use bag::TileBag;
 pub use board::{Board, BoardError, CrossCheck, PlacementScore, ScoredLine};
-pub use export::{read_trace_json, write_snapshot_json, write_trace_json};
+pub use export::{ensure_parent_dir, read_trace_json, write_snapshot_json, write_trace_json};
 pub use model::{
     Axis, Bounds, Color, Coord, PlacedTile, Shape, Tile, TileMask, allowed_tiles_for_line,
 };

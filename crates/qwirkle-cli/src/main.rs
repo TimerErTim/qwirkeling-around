@@ -1,7 +1,7 @@
 //! CLI entrypoint for Qwirkle simulations, WFC generation, offline rendering,
 //! mode-wipe animations, comparison sheets, and telemetry SVG charts.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -10,8 +10,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use qwirkle_core::{
     BoardSnapshot, GenerationEvent, JsonLinesObserver, MetricsCsvObserver, Observer, QwirkleSim,
-    RecordingObserver, SimConfig, SnapshotPolicy, TieBreak, event_step_info, read_trace_json,
-    write_trace_json,
+    RecordingObserver, SimConfig, SnapshotPolicy, TieBreak, ensure_parent_dir, event_step_info,
+    read_trace_json, write_trace_json,
 };
 use qwirkle_render::{
     CameraMode, ChartMetric, FrameExportObserver, FrameFormat, RenderColorMode, RenderOptions,
@@ -435,11 +435,7 @@ impl Observer for CompositeObserver {
 }
 
 fn create_buffered_file(path: &PathBuf) -> Result<BufWriter<File>> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(path)?;
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     Ok(BufWriter::new(file))

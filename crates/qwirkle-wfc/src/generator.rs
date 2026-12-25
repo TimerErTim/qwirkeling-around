@@ -240,6 +240,12 @@ pub fn propagate(grid: &mut WfcGrid, initial: &[Coord]) -> Result<Vec<Coord>, Co
     Ok(changed_coords)
 }
 
+enum NextSelection {
+    Cell(Coord, f64, u32),
+    SealRemainingEmpty,
+    Done,
+}
+
 #[derive(Clone)]
 struct Checkpoint {
     cells: Vec<TileMask>,
@@ -366,8 +372,9 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             (center, shannon_entropy(mask, &weights), mask.count_states())
         } else {
             match self.select_next_cell() {
-                Some(sel) => sel,
-                None => {
+                NextSelection::Cell(c, e, n) => (c, e, n),
+                NextSelection::SealRemainingEmpty => return self.seal_remaining_empty(),
+                NextSelection::Done => {
                     self.finished = true;
                     self.status = RunStatus::Completed;
                     return None;
@@ -477,7 +484,48 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         }
     }
 
-    fn select_next_cell(&mut self) -> Option<(Coord, f64, u32)> {
+    fn seal_remaining_empty(&mut self) -> Option<GenerationEvent> {
+        let mut domain_deltas = Vec::new();
+        let mut sealed_coords = Vec::new();
+        for idx in 0..self.grid.total_cells() {
+            let before = self.grid.cells()[idx];
+            if !before.is_collapsed() {
+                let coord = self.grid.coord_of(idx);
+                self.grid.set(coord, TileMask::EMPTY_ONLY);
+                domain_deltas.push(CellDomainDelta {
+                    coord,
+                    before_mask: before.0,
+                    after_mask: TileMask::EMPTY_ONLY.0,
+                });
+                sealed_coords.push(coord);
+            }
+        }
+        self.finished = true;
+        self.status = RunStatus::Completed;
+        let &first_coord = sealed_coords.first()?;
+        self.last_highlight_kind = HighlightKind::SealedEmpty;
+        self.last_highlighted.clear();
+        self.last_highlighted.push(first_coord);
+        self.last_propagated = sealed_coords[1..].to_vec();
+        self.last_completed_qwirkles.clear();
+
+        let event = GenerationEvent::WfcStep {
+            step_index: self.step_index,
+            coord: first_coord,
+            outcome: WfcOutcome::CollapsedEmpty,
+            entropy_before: 0.0,
+            candidates_before: 0,
+            propagated_cells: self.last_propagated.len(),
+            collapsed_count: self.grid.collapsed_count(),
+            total_cells: self.grid.total_cells(),
+            domain_deltas,
+            completed_qwirkles: Vec::new(),
+        };
+        self.step_index += 1;
+        Some(event)
+    }
+
+    fn select_next_cell(&mut self) -> NextSelection {
         let mut best: Option<(f64, Coord, f64, u32)> = None;
         let use_frontier = self.config.selection_mode == WfcSelectionMode::FrontierMinEntropy;
         let uniform_empty = self.guide.uniform_empty_weight();
@@ -508,15 +556,13 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             }
             if !found_frontier {
                 if self.config.stop_when_frontier_empty && !self.placed.is_empty() {
-                    for idx in 0..self.grid.total_cells() {
-                        if !self.grid.cells()[idx].is_collapsed() {
-                            self.grid.cells_mut()[idx] = TileMask::EMPTY_ONLY;
-                        }
-                    }
-                    return None;
+                    return NextSelection::SealRemainingEmpty;
                 }
             } else {
-                return best.map(|(_, c, e, n)| (c, e, n));
+                return match best {
+                    Some((_, c, e, n)) => NextSelection::Cell(c, e, n),
+                    None => NextSelection::Done,
+                };
             }
         }
 
@@ -538,7 +584,10 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                 best = Some((key, coord, entropy, mask.count_states()));
             }
         }
-        best.map(|(_, c, e, n)| (c, e, n))
+        match best {
+            Some((_, c, e, n)) => NextSelection::Cell(c, e, n),
+            None => NextSelection::Done,
+        }
     }
 
     fn is_adjacent_to_tile(&self, coord: Coord) -> bool {
@@ -996,12 +1045,20 @@ mod tests {
 
     #[test]
     fn wfc_delta_replay_matches_final_grid_exactly() {
-        for (empty_weight, seed) in [(6.0, 42u64), (0.5, 13u64)] {
+        let cases = [
+            (6.0, 42u64, WfcSelectionMode::GlobalMinEntropy, false),
+            (0.5, 13u64, WfcSelectionMode::GlobalMinEntropy, false),
+            (6.0, 42u64, WfcSelectionMode::FrontierMinEntropy, true),
+            (6.0, 777u64, WfcSelectionMode::FrontierMinEntropy, true),
+        ];
+        for (empty_weight, seed, selection_mode, stop_when_frontier_empty) in cases {
             let cfg = WfcConfig {
                 width: 12,
                 height: 12,
                 seed,
                 empty_weight,
+                selection_mode,
+                stop_when_frontier_empty,
                 max_backtracks: 128,
                 max_restarts: 16,
                 ..WfcConfig::default()
@@ -1034,7 +1091,7 @@ mod tests {
                             let idx = (d.coord.y as usize) * 12 + (d.coord.x as usize);
                             assert_eq!(
                                 replay[idx].0, d.before_mask,
-                                "delta before_mask mismatch at {:?}",
+                                "delta before_mask mismatch at {:?} (mode={selection_mode:?} seed={seed})",
                                 d.coord
                             );
                             replay[idx] = TileMask(d.after_mask);
@@ -1042,7 +1099,11 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(replay.as_slice(), wfc.grid().cells());
+            assert_eq!(
+                replay.as_slice(),
+                wfc.grid().cells(),
+                "replay mismatch for mode={selection_mode:?} seed={seed} stop_frontier={stop_when_frontier_empty}"
+            );
         }
     }
 }

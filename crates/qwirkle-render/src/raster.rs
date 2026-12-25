@@ -1,15 +1,15 @@
 //! Anti-aliased PNG renderer in a raw neobrutalist tactical grid style.
 
-use std::fs;
 use std::path::Path;
 
-use qwirkle_core::{BoardSnapshot, Coord, HighlightKind, PlacedTile, Shape, TileMask};
+use qwirkle_core::{BoardSnapshot, Coord, PlacedTile, Shape, TileMask, ensure_parent_dir};
 use tiny_skia::{
     Color as SkiaColor, FillRule, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
 
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
+use crate::layout::{PipMetrics, TileMetrics, highlight_color, line_capsule_rect};
 use crate::options::{RenderOptions, Viewport};
 use crate::palette::{Palette, RenderColorMode, Rgb};
 
@@ -184,16 +184,10 @@ pub fn render_png_pixmap(
                 pixmap.stroke_path(&path, &ink_paint, &thin_stroke, id, None);
             }
             let mask = TileMask(dom.mask);
-            let inset = cs * 0.14;
-            let span = (cs - inset * 2.0).max(1.0);
-            let step = span / 6.0;
-            let pip = (step * 0.68).max(1.2);
-            let pip_off = (step - pip) * 0.5;
+            let pips = PipMetrics::for_cell_size(cs);
+            let pip = pips.pip;
             for tile in mask.iter_tiles() {
-                let c = tile.color_u8() as f32;
-                let s = tile.shape_u8() as f32;
-                let px = ox + inset + s * step + pip_off;
-                let py = oy + inset + c * step + pip_off;
+                let (px, py) = pips.pip_pos(ox, oy, tile.color_u8(), tile.shape_u8());
                 if let Some(rect) = Rect::from_xywh(px, py, pip, pip) {
                     pixmap.fill_rect(
                         rect,
@@ -281,11 +275,7 @@ pub fn render_png_pixmap(
 
     // Primary active step cursor colored by semantic HighlightKind.
     if opts.show_highlights {
-        let hi_rgb = match snapshot.highlight_kind {
-            HighlightKind::TilePlaced => pal.highlight,
-            HighlightKind::SealedEmpty => pal.anchor,
-            HighlightKind::Contradiction => pal.contradiction,
-        };
+        let hi_rgb = highlight_color(pal, snapshot.highlight_kind);
         let hi_paint = fill_paint(hi_rgb, 1.0);
         let ink_paint = fill_paint(pal.ink, 1.0);
         let sw = (cs * 0.08).clamp(2.0, 4.0);
@@ -319,9 +309,10 @@ fn draw_tile_pixmap(
 ) {
     let cs = vp.cell_size;
     let (ox, oy) = vp.cell_origin(pt.coord);
-    let pad = if cs < 12.0 { cs * 0.03 } else { cs * 0.08 };
-    let size = (cs - pad * 2.0).max(1.0);
-    let rx = if cs < 12.0 { 0.0 } else { cs * 0.04 };
+    let tm = TileMetrics::for_cell_size(cs, opts.show_age_border);
+    let pad = tm.pad;
+    let size = tm.size;
+    let rx = tm.rx;
     let id = Transform::identity();
     let (tile_fill, shape_fill, shape_alpha) = pal.resolve_tile_colors(
         opts.color_mode,
@@ -333,7 +324,7 @@ fn draw_tile_pixmap(
 
     // Hard opaque offset drop shadow.
     if cs >= 14.0 {
-        let sh = (cs * 0.08).clamp(2.0, 5.0);
+        let sh = tm.shadow_off;
         if let Some(shadow_path) = sharp_rect_path(ox + pad + sh, oy + pad + sh, size, size, rx) {
             pixmap.fill_path(
                 &shadow_path,
@@ -345,13 +336,7 @@ fn draw_tile_pixmap(
         }
     }
 
-    let border_w = if cs < 12.0 {
-        0.6
-    } else if opts.show_age_border {
-        (cs * 0.075).clamp(1.8, 3.6)
-    } else {
-        (cs * 0.06).clamp(1.5, 3.0)
-    };
+    let border_w = tm.border_w;
     if let Some(path) = sharp_rect_path(ox + pad, oy + pad, size, size, rx) {
         pixmap.fill_path(
             &path,
@@ -380,14 +365,14 @@ fn draw_tile_pixmap(
         } else {
             tile_fill.lerp(Rgb::new(244, 239, 226), 0.28)
         };
-        let inset = (border_w * 0.85).max(1.5);
+        let inset = tm.bevel_inset;
         let mut pb = PathBuilder::new();
         pb.move_to(ox + pad + inset, oy + pad + size - inset);
         pb.line_to(ox + pad + inset, oy + pad + inset);
         pb.line_to(ox + pad + size - inset, oy + pad + inset);
         if let Some(bevel_path) = pb.finish() {
             let stroke = Stroke {
-                width: (cs * 0.032).clamp(1.0, 2.0),
+                width: tm.bevel_w,
                 line_cap: LineCap::Square,
                 ..Stroke::default()
             };
@@ -397,7 +382,7 @@ fn draw_tile_pixmap(
 
     // Hard dark shape offset relief in Qwirkle mode.
     if opts.color_mode == RenderColorMode::Qwirkle && cs >= 18.0 {
-        let relief = (cs * 0.03).clamp(1.2, 2.2);
+        let relief = tm.relief_off;
         let relief_paint = fill_paint(pal.ink, 0.85);
         draw_shape_pixmap(
             pixmap,
@@ -420,7 +405,6 @@ fn draw_qwirkle_rails_pixmap(
     pal: Palette,
 ) {
     let cs = vp.cell_size;
-    let pad = cs * 0.02;
     let id = Transform::identity();
     let ink_paint = fill_paint(pal.ink, 1.0);
     let outer_paint = fill_paint(pal.qwirkle_rail, 1.0);
@@ -439,23 +423,10 @@ fn draw_qwirkle_rails_pixmap(
     };
 
     for line in lines {
-        let Some(&first) = line.first() else {
+        let Some((x, y, w, h)) = line_capsule_rect(line, vp) else {
             continue;
         };
-        let mut min_x = first.x;
-        let mut max_x = first.x;
-        let mut min_y = first.y;
-        let mut max_y = first.y;
-        for &c in line {
-            min_x = min_x.min(c.x);
-            max_x = max_x.max(c.x);
-            min_y = min_y.min(c.y);
-            max_y = max_y.max(c.y);
-        }
-        let (ox, oy) = vp.cell_origin(Coord::new(min_x, min_y));
-        let w = (max_x - min_x + 1) as f32 * cs - pad * 2.0;
-        let h = (max_y - min_y + 1) as f32 * cs - pad * 2.0;
-        if let Some(path) = sharp_rect_path(ox + pad, oy + pad, w, h, 0.0) {
+        if let Some(path) = sharp_rect_path(x, y, w, h, 0.0) {
             pixmap.stroke_path(&path, &ink_paint, &ink_stroke, id, None);
             pixmap.stroke_path(&path, &outer_paint, &outer_stroke, id, None);
             pixmap.stroke_path(&path, &inner_paint, &inner_stroke, id, None);
@@ -549,11 +520,7 @@ pub fn write_png(
     snapshot: &BoardSnapshot,
     opts: &RenderOptions,
 ) -> Result<(), RenderError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(path)?;
     let pixmap = render_png_pixmap(snapshot, opts)?;
     pixmap
         .save_png(path)

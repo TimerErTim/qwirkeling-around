@@ -1,9 +1,8 @@
 //! Side-by-side comparison sheet composer with hard-shadowed neobrutalist panel frames.
 
-use std::fs;
 use std::path::Path;
 
-use qwirkle_core::BoardSnapshot;
+use qwirkle_core::{BoardSnapshot, ensure_parent_dir};
 use tiny_skia::{FilterQuality, Paint, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 
 use crate::RenderError;
@@ -98,11 +97,7 @@ pub fn render_comparison_png(
         cursor_x = cursor_x.saturating_add(sw).saturating_add(gap_px);
     }
 
-    if let Some(parent) = out_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(out_path)?;
     canvas
         .save_png(out_path)
         .map_err(|e| RenderError::Png(e.to_string()))?;

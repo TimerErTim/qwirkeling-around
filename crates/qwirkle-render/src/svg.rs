@@ -4,10 +4,11 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use qwirkle_core::{BoardSnapshot, Coord, HighlightKind, PlacedTile, Shape, TileMask};
+use qwirkle_core::{BoardSnapshot, Coord, PlacedTile, Shape, TileMask, ensure_parent_dir};
 
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
+use crate::layout::{PipMetrics, TileMetrics, highlight_color, line_capsule_rect};
 use crate::options::{RenderOptions, Viewport};
 use crate::palette::{Palette, RenderColorMode, Rgb};
 
@@ -131,21 +132,15 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
                 bg.to_hex()
             );
             let mask = TileMask(dom.mask);
-            let inset = cs * 0.14;
-            let span = (cs - inset * 2.0).max(1.0);
-            let step = span / 6.0;
-            let pip = (step * 0.68).max(1.2);
-            let pip_off = (step - pip) * 0.5;
+            let pips = PipMetrics::for_cell_size(cs);
+            let pip = pips.pip;
             let op = if pip_alpha < 0.99 {
                 format!(r#" opacity="{pip_alpha:.2}""#)
             } else {
                 String::new()
             };
             for tile in mask.iter_tiles() {
-                let c = tile.color_u8() as f32;
-                let s = tile.shape_u8() as f32;
-                let px = ox + inset + s * step + pip_off;
-                let py = oy + inset + c * step + pip_off;
+                let (px, py) = pips.pip_pos(ox, oy, tile.color_u8(), tile.shape_u8());
                 let _ = writeln!(
                     out,
                     r#"<rect x="{px:.2}" y="{py:.2}" width="{pip:.2}" height="{pip:.2}" fill="{}"{op}/>"#,
@@ -212,12 +207,7 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
 
     // Primary active step cursor colored by semantic HighlightKind.
     if opts.show_highlights {
-        let hi_rgb = match snapshot.highlight_kind {
-            HighlightKind::TilePlaced => pal.highlight,
-            HighlightKind::SealedEmpty => pal.anchor,
-            HighlightKind::Contradiction => pal.contradiction,
-        };
-        let hi_hex = hi_rgb.to_hex();
+        let hi_hex = highlight_color(pal, snapshot.highlight_kind).to_hex();
         let ink_hex = pal.ink.to_hex();
         let sw = (cs * 0.08).clamp(2.0, 4.0);
         for &coord in &snapshot.highlighted {
@@ -242,9 +232,10 @@ fn write_tile_svg(
 ) {
     let cs = vp.cell_size;
     let (ox, oy) = vp.cell_origin(pt.coord);
-    let pad = if cs < 12.0 { cs * 0.03 } else { cs * 0.08 };
-    let size = (cs - pad * 2.0).max(1.0);
-    let rx = if cs < 12.0 { 0.0 } else { cs * 0.04 };
+    let tm = TileMetrics::for_cell_size(cs, opts.show_age_border);
+    let pad = tm.pad;
+    let size = tm.size;
+    let rx = tm.rx;
     let (tile_fill, shape_fill, shape_alpha) = pal.resolve_tile_colors(
         opts.color_mode,
         pt.tile.color(),
@@ -255,7 +246,7 @@ fn write_tile_svg(
 
     // Hard opaque offset drop shadow.
     if cs >= 14.0 {
-        let sh = (cs * 0.08).clamp(2.0, 5.0);
+        let sh = tm.shadow_off;
         let _ = writeln!(
             out,
             r#"<rect x="{:.2}" y="{:.2}" width="{size:.2}" height="{size:.2}" rx="{rx:.2}" fill="{}"/>"#,
@@ -271,13 +262,7 @@ fn write_tile_svg(
     } else {
         pal.ink
     };
-    let border_w = if cs < 12.0 {
-        0.6
-    } else if opts.show_age_border {
-        (cs * 0.075).clamp(1.8, 3.6)
-    } else {
-        (cs * 0.06).clamp(1.5, 3.0)
-    };
+    let border_w = tm.border_w;
     let _ = writeln!(
         out,
         r#"<rect x="{:.2}" y="{:.2}" width="{size:.2}" height="{size:.2}" rx="{rx:.2}" fill="{}" stroke="{}" stroke-width="{border_w:.2}"/>"#,
@@ -294,7 +279,7 @@ fn write_tile_svg(
         } else {
             tile_fill.lerp(Rgb::new(244, 239, 226), 0.28)
         };
-        let inset = (border_w * 0.85).max(1.5);
+        let inset = tm.bevel_inset;
         let _ = writeln!(
             out,
             r#"<path d="M{:.2},{:.2} L{:.2},{:.2} L{:.2},{:.2}" fill="none" stroke="{}" stroke-width="{:.2}"/>"#,
@@ -305,13 +290,13 @@ fn write_tile_svg(
             ox + pad + size - inset,
             oy + pad + inset,
             bevel.to_hex(),
-            (cs * 0.032).clamp(1.0, 2.0)
+            tm.bevel_w
         );
     }
 
     // Hard dark shape offset relief in Qwirkle mode.
     if opts.color_mode == RenderColorMode::Qwirkle && cs >= 18.0 {
-        let relief = (cs * 0.03).clamp(1.2, 2.2);
+        let relief = tm.relief_off;
         write_shape_svg(
             out,
             pt.tile.shape(),
@@ -397,46 +382,26 @@ fn write_shape_svg(
 
 fn draw_qwirkle_rails_svg(out: &mut String, lines: &[Vec<Coord>], vp: &Viewport, pal: Palette) {
     let cs = vp.cell_size;
-    let pad = cs * 0.02;
     let ink_hex = pal.ink.to_hex();
     let outer_hex = pal.qwirkle_rail.to_hex();
     let inner_hex = pal.qwirkle_rail_inner.to_hex();
     for line in lines {
-        let Some(&first) = line.first() else {
+        let Some((x, y, w, h)) = line_capsule_rect(line, vp) else {
             continue;
         };
-        let mut min_x = first.x;
-        let mut max_x = first.x;
-        let mut min_y = first.y;
-        let mut max_y = first.y;
-        for &c in line {
-            min_x = min_x.min(c.x);
-            max_x = max_x.max(c.x);
-            min_y = min_y.min(c.y);
-            max_y = max_y.max(c.y);
-        }
-        let (ox, oy) = vp.cell_origin(Coord::new(min_x, min_y));
-        let w = (max_x - min_x + 1) as f32 * cs - pad * 2.0;
-        let h = (max_y - min_y + 1) as f32 * cs - pad * 2.0;
         let _ = writeln!(
             out,
-            r#"<rect x="{:.2}" y="{:.2}" width="{w:.2}" height="{h:.2}" fill="none" stroke="{ink_hex}" stroke-width="{:.2}"/>"#,
-            ox + pad,
-            oy + pad,
+            r#"<rect x="{x:.2}" y="{y:.2}" width="{w:.2}" height="{h:.2}" fill="none" stroke="{ink_hex}" stroke-width="{:.2}"/>"#,
             (cs * 0.16).max(4.0)
         );
         let _ = writeln!(
             out,
-            r#"<rect x="{:.2}" y="{:.2}" width="{w:.2}" height="{h:.2}" fill="none" stroke="{outer_hex}" stroke-width="{:.2}"/>"#,
-            ox + pad,
-            oy + pad,
+            r#"<rect x="{x:.2}" y="{y:.2}" width="{w:.2}" height="{h:.2}" fill="none" stroke="{outer_hex}" stroke-width="{:.2}"/>"#,
             (cs * 0.10).max(2.6)
         );
         let _ = writeln!(
             out,
-            r#"<rect x="{:.2}" y="{:.2}" width="{w:.2}" height="{h:.2}" fill="none" stroke="{inner_hex}" stroke-width="{:.2}"/>"#,
-            ox + pad,
-            oy + pad,
+            r#"<rect x="{x:.2}" y="{y:.2}" width="{w:.2}" height="{h:.2}" fill="none" stroke="{inner_hex}" stroke-width="{:.2}"/>"#,
             (cs * 0.04).max(1.1)
         );
     }
@@ -476,11 +441,7 @@ pub fn write_svg(
     snapshot: &BoardSnapshot,
     opts: &RenderOptions,
 ) -> Result<(), RenderError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(path)?;
     let svg = render_svg(snapshot, opts);
     fs::write(path, svg)?;
     Ok(())

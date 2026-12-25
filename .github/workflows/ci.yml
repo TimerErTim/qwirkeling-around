@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --release --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --release --workspace
+      - name: Check qwirkle-core without default features
+        run: cargo check -p qwirkle-core --no-default-features
+      - name: Check qwirkle-render without default features
+        run: cargo check -p qwirkle-render --no-default-features
+      - name: Build qwirkle-wasm
+        run: cargo build --release --target wasm32-unknown-unknown -p qwirkle-wasm

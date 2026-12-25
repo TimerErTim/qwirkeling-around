@@ -15,7 +15,7 @@ pub enum ExportError {
     Json(#[from] serde_json::Error),
 }
 
-fn ensure_parent_dir(path: &Path) -> Result<(), std::io::Error> {
+pub fn ensure_parent_dir(path: &Path) -> Result<(), std::io::Error> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

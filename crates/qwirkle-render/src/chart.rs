@@ -321,11 +321,7 @@ pub fn write_line_chart_svg(
     width: u32,
     height: u32,
 ) -> Result<(), RenderError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
+    qwirkle_core::ensure_parent_dir(path)?;
     let svg = render_line_chart_svg(title, x_label, y_label, series, theme, width, height);
     fs::write(path, svg)?;
     Ok(())

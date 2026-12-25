@@ -5,6 +5,7 @@ pub mod chart;
 #[cfg(feature = "raster")]
 pub mod compare;
 pub mod geometry;
+pub mod layout;
 #[cfg(feature = "raster")]
 pub mod observer;
 pub mod options;
