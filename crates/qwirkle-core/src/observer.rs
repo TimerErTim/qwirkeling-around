@@ -4,6 +4,7 @@ use std::io::Write;
 
 use serde::{Deserialize, Serialize};
 
+use crate::board::ScoredLine;
 use crate::model::{Axis, Bounds, Coord, PlacedTile, Tile};
 
 /// Quantitative structural metrics captured at each snapshot.
@@ -27,6 +28,14 @@ pub struct CellDomainView {
     pub collapsed: bool,
 }
 
+/// Exact WFC domain state transition for a single cell (for lossless delta replay & animations).
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+pub struct CellDomainDelta {
+    pub coord: Coord,
+    pub before_mask: u64,
+    pub after_mask: u64,
+}
+
 /// Self-contained point-in-time snapshot of a generator's board state.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct BoardSnapshot {
@@ -35,6 +44,10 @@ pub struct BoardSnapshot {
     pub tiles: Vec<PlacedTile>,
     pub anchors: Vec<Coord>,
     pub highlighted: Vec<Coord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub propagated: Vec<Coord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub completed_qwirkles: Vec<Vec<Coord>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_domains: Option<Vec<CellDomainView>>,
     pub metrics: StepMetrics,
@@ -93,6 +106,8 @@ pub enum GenerationEvent {
         action: TurnAction,
         score_gained: u32,
         qwirkles_scored: u8,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        scored_lines: Vec<ScoredLine>,
         player_scores: Vec<u32>,
         bag_remaining: usize,
         anchor_count: usize,
@@ -106,6 +121,10 @@ pub enum GenerationEvent {
         propagated_cells: usize,
         collapsed_count: usize,
         total_cells: usize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        domain_deltas: Vec<CellDomainDelta>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        completed_qwirkles: Vec<Vec<Coord>>,
     },
     RunFinished {
         total_steps: usize,
@@ -165,6 +184,16 @@ fn gcd(mut a: usize, mut b: usize) -> usize {
     a
 }
 
+/// Extracts `(step_index, is_final)` using the same indexing convention as generators.
+pub const fn event_step_info(event: &GenerationEvent) -> (usize, bool) {
+    match event {
+        GenerationEvent::RunStarted { .. } => (0, false),
+        GenerationEvent::QwirkleTurn { turn_index, .. } => (*turn_index + 1, false),
+        GenerationEvent::WfcStep { step_index, .. } => (*step_index + 1, false),
+        GenerationEvent::RunFinished { total_steps, .. } => (*total_steps, true),
+    }
+}
+
 /// Sink receiving generator events and optional snapshots.
 pub trait Observer {
     fn snapshot_policy(&self) -> SnapshotPolicy {
@@ -208,8 +237,14 @@ impl Observer for MultiObserver {
     }
 
     fn on_event(&mut self, event: &GenerationEvent, snapshot: Option<&BoardSnapshot>) {
+        let (step, is_final) = event_step_info(event);
         for obs in &mut self.observers {
-            obs.on_event(event, snapshot);
+            let pass_snap = if obs.snapshot_policy().should_capture(step, is_final) {
+                snapshot
+            } else {
+                None
+            };
+            obs.on_event(event, pass_snap);
         }
     }
 }
@@ -229,17 +264,21 @@ pub struct SimulationTrace {
     pub generator: String,
     pub seed: u64,
     pub metadata: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_bounds: Option<Bounds>,
     pub records: Vec<TraceRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub final_snapshot: Option<BoardSnapshot>,
 }
 
 impl SimulationTrace {
-    pub const FORMAT_VERSION: u32 = 1;
+    pub const FORMAT_VERSION: u32 = 2;
 
-    /// Returns the union bounding box across the final snapshot and any recorded snapshots.
+    /// Returns the stored `final_bounds`, falling back to the union across recorded snapshots.
     pub fn final_bounds(&self) -> Option<Bounds> {
-        let mut acc = self.final_snapshot.as_ref().and_then(|s| s.bounds);
+        let mut acc = self
+            .final_bounds
+            .or_else(|| self.final_snapshot.as_ref().and_then(|s| s.bounds));
         for rec in &self.records {
             if let Some(b) = rec.snapshot.as_ref().and_then(|s| s.bounds) {
                 acc = Some(match acc {
@@ -276,11 +315,21 @@ impl RecordingObserver {
     }
 
     pub fn into_trace(self) -> SimulationTrace {
+        let mut final_bounds = self.final_snapshot.as_ref().and_then(|s| s.bounds);
+        for rec in &self.records {
+            if let Some(b) = rec.snapshot.as_ref().and_then(|s| s.bounds) {
+                final_bounds = Some(match final_bounds {
+                    Some(prev) => prev.union(b),
+                    None => b,
+                });
+            }
+        }
         SimulationTrace {
             format_version: SimulationTrace::FORMAT_VERSION,
             generator: self.generator,
             seed: self.seed,
             metadata: self.metadata,
+            final_bounds,
             records: self.records,
             final_snapshot: self.final_snapshot,
         }

@@ -21,14 +21,31 @@ dir = "{{ config_root }}"
 raw_args = true
 run = 'cargo run --release -p qwirkle-cli -- wfc --width 16 --height 16 --seed 42 --out-json out/wfc.json --out-png out/wfc.png --out-svg out/wfc.svg "$@"'
 
+[tasks."web:build"]
+description = "Compile qwirkle-wasm for wasm32-unknown-unknown and generate web/pkg"
+dir = "{{ config_root }}"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+cargo build --release --target wasm32-unknown-unknown -p qwirkle-wasm
+wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/qwirkle_wasm.wasm
+ls -lh web/pkg/
+"""
+
+[tasks."web:serve"]
+description = "Serve the interactive Forged Neobrutalist WASM blog viewer on http://localhost:8080"
+dir = "{{ config_root }}"
+run = "python3 -m http.server 8080 -d web"
+
 [tasks.stresstest]
-description = "Run high-step Qwirkle & WFC stress tests with multi-mode renders and CSV metrics"
+description = "Run high-step Qwirkle & WFC stress tests with charts, comparison sheets, and multi-mode renders"
 dir = "{{ config_root }}"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p out/stresstest
-BIN="cargo run --release -p qwirkle-cli --"
+cargo build --release -p qwirkle-cli
+BIN="./target/release/qwirkle"
 
 echo "=== 5,000-stone Qwirkle (4p) ==="
 $BIN sim --players 4 --seed 42 --total-stones 5000 --max-dim 2400 \
@@ -42,24 +59,63 @@ $BIN render --trace out/stresstest/sim_5000_4p.json --color-mode organic-biome -
 
 echo "=== Morphology comparison: 5,000-stone Qwirkle (1p vs 12p) ==="
 $BIN sim --players 1 --seed 42 --total-stones 5000 --color-mode age-heatmap --max-dim 2400 --no-highlights \
+  --out-json out/stresstest/sim_5000_1p.json \
   --out-metrics-csv out/stresstest/sim_5000_1p.csv \
   --out-png out/stresstest/sim_5000_1p_age.png
 $BIN sim --players 12 --seed 42 --total-stones 5000 --color-mode age-heatmap --max-dim 2400 --no-highlights \
+  --out-json out/stresstest/sim_5000_12p.json \
   --out-metrics-csv out/stresstest/sim_5000_12p.csv \
   --out-png out/stresstest/sim_5000_12p_age.png
+
+$BIN compare \
+  --traces out/stresstest/sim_5000_1p.json out/stresstest/sim_5000_4p.json out/stresstest/sim_5000_12p.json \
+  --color-mode age-heatmap --max-dim 900 --out-png out/stresstest/compare_1p_4p_12p.png
 
 echo "=== 80x80 WFC (frontier uniform vs affinity) ==="
 $BIN wfc --width 80 --height 80 --seed 42 --mode frontier --guide uniform --empty-weight 2.5 --max-dim 2400 --no-highlights \
   --out-json out/stresstest/wfc_80x80_frontier.json \
   --out-metrics-csv out/stresstest/wfc_80x80_frontier.csv \
   --out-png out/stresstest/wfc_80x80_frontier.png
-$BIN render --trace out/stresstest/wfc_80x80_frontier.json --color-mode age-heatmap --max-dim 2400 --no-highlights --out-png out/stresstest/wfc_80x80_frontier_age.png
-
 $BIN wfc --width 80 --height 80 --seed 42 --mode frontier --guide affinity --empty-weight 2.5 --line-bonus 2.5 --max-dim 2400 --no-highlights \
   --out-json out/stresstest/wfc_80x80_affinity.json \
   --out-metrics-csv out/stresstest/wfc_80x80_affinity.csv \
   --out-png out/stresstest/wfc_80x80_affinity.png
-$BIN render --trace out/stresstest/wfc_80x80_affinity.json --color-mode age-heatmap --max-dim 2400 --no-highlights --out-png out/stresstest/wfc_80x80_affinity_age.png
+
+$BIN compare \
+  --traces out/stresstest/wfc_80x80_frontier.json out/stresstest/wfc_80x80_affinity.json \
+  --color-mode qwirkle --max-dim 1000 --out-png out/stresstest/compare_wfc.png
+
+echo "=== Telemetry SVG charts ==="
+$BIN chart \
+  --series "1P=out/stresstest/sim_5000_1p.csv" "4P=out/stresstest/sim_5000_4p.csv" "12P=out/stresstest/sim_5000_12p.csv" \
+  --metric compactness --title "Qwirkle Compactness (5,000 Stones)" --out-svg out/stresstest/chart_compactness.svg
+$BIN chart \
+  --series "WFC Uniform=out/stresstest/wfc_80x80_frontier.csv" "WFC Affinity=out/stresstest/wfc_80x80_affinity.csv" \
+  --metric qwirkles --title "80x80 WFC Qwirkles Completed" --out-svg out/stresstest/chart_qwirkles.svg
+"""
+
+[tasks."video:demo"]
+description = "Render sample smooth-follow timelapse, 4-mode wipe MP4, and WFC preview into out/video"
+dir = "{{ config_root }}"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p out/video
+cargo build --release -p qwirkle-cli
+BIN="./target/release/qwirkle"
+
+rm -rf out/video/sim_frames out/video/wipe_frames
+$BIN sim --players 4 --seed 42 --total-stones 144 --max-dim 1280 \
+  --out-json out/video/demo_sim.json --include-snapshots \
+  --camera smooth-follow --smooth-min-span 10 --show-anchors \
+  --frames-dir out/video/sim_frames
+ffmpeg -y -framerate 6 -i out/video/sim_frames/frame_%05d.png \
+  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -pix_fmt yuv420p out/video/demo_sim.mp4
+
+$BIN wipe --trace out/video/demo_sim.json --frames-dir out/video/wipe_frames \
+  --transition-frames 24 --hold-frames 10 --max-dim 1280 --no-highlights
+ffmpeg -y -framerate 30 -i out/video/wipe_frames/frame_%05d.png \
+  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -pix_fmt yuv420p out/video/demo_wipe.mp4
 """
 
 [tasks.test]

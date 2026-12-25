@@ -1,4 +1,5 @@
 target/
 out/
 data/
+web/pkg/
 mise.local.toml

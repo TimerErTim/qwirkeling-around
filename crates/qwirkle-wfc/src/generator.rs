@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 
 use qwirkle_core::{
-    Axis, BoardSnapshot, Coord, GenerationEvent, Observer, PlacedTile, RunStatus, TileMask,
-    WfcOutcome, allowed_tiles_for_line,
+    Axis, BoardSnapshot, CellDomainDelta, Coord, GenerationEvent, Observer, PlacedTile, RunStatus,
+    TileMask, WfcOutcome, allowed_tiles_for_line,
 };
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -70,14 +70,16 @@ pub struct Contradiction {
 
 /// Propagates Qwirkle line constraints from `initial` coordinates until a fixed point.
 ///
+/// Returns the deduplicated list of coordinates whose masks changed during propagation.
 /// Soundness invariant: only cells with `!allows_empty()` are treated as committed run members.
 /// Boundary cells adjacent to committed runs never have `EMPTY_BIT` removed; only incompatible
 /// tile bits are pruned.
-pub fn propagate(grid: &mut WfcGrid, initial: &[Coord]) -> Result<usize, Contradiction> {
+pub fn propagate(grid: &mut WfcGrid, initial: &[Coord]) -> Result<Vec<Coord>, Contradiction> {
     let total = grid.total_cells();
     let mut queue = VecDeque::with_capacity(initial.len().max(16));
     let mut in_queue = vec![false; total];
-    let mut propagated_cells = 0usize;
+    let mut touched = vec![false; total];
+    let mut changed_coords = Vec::new();
 
     for &c in initial {
         if grid.in_bounds(c) {
@@ -154,8 +156,11 @@ pub fn propagate(grid: &mut WfcGrid, initial: &[Coord]) -> Result<usize, Contrad
                 }
                 if new_mask != old {
                     grid.set(p, new_mask);
-                    propagated_cells += 1;
                     let idx = grid.index_of(p);
+                    if !touched[idx] {
+                        touched[idx] = true;
+                        changed_coords.push(p);
+                    }
                     if !in_queue[idx] {
                         in_queue[idx] = true;
                         queue.push_back(p);
@@ -218,8 +223,11 @@ pub fn propagate(grid: &mut WfcGrid, initial: &[Coord]) -> Result<usize, Contrad
                 }
                 if new_b != old_b {
                     grid.set(b, new_b);
-                    propagated_cells += 1;
                     let idx = grid.index_of(b);
+                    if !touched[idx] {
+                        touched[idx] = true;
+                        changed_coords.push(b);
+                    }
                     if !in_queue[idx] {
                         in_queue[idx] = true;
                         queue.push_back(b);
@@ -229,7 +237,7 @@ pub fn propagate(grid: &mut WfcGrid, initial: &[Coord]) -> Result<usize, Contrad
         }
     }
 
-    Ok(propagated_cells)
+    Ok(changed_coords)
 }
 
 #[derive(Clone)]
@@ -255,6 +263,8 @@ pub struct WfcGenerator<G: CollapseGuide> {
     finished: bool,
     status: RunStatus,
     last_highlighted: Vec<Coord>,
+    last_propagated: Vec<Coord>,
+    last_completed_qwirkles: Vec<Vec<Coord>>,
 }
 
 impl WfcGenerator<UniformGuide> {
@@ -289,6 +299,8 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             finished: false,
             status: RunStatus::Completed,
             last_highlighted: Vec::new(),
+            last_propagated: Vec::new(),
+            last_completed_qwirkles: Vec::new(),
         }
     }
 
@@ -371,6 +383,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         let chosen_bit = sample_masked_bit(sample_mask, &weights, &mut self.rng);
         let chosen_mask = TileMask(chosen_bit);
         let remaining_mask = TileMask(full_mask.0 & !chosen_bit);
+        let pre_step_cells = self.grid.cells().to_vec();
 
         // Save checkpoint before mutating grid (skip when backtracking is disabled).
         if self.config.max_backtracks > 0 {
@@ -378,7 +391,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                 self.backtrack_stack.pop_front();
             }
             self.backtrack_stack.push_back(Checkpoint {
-                cells: self.grid.cells().to_vec(),
+                cells: pre_step_cells.clone(),
                 placed_len: self.placed.len(),
                 coord,
                 remaining_mask,
@@ -387,7 +400,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
 
         self.grid.set(coord, chosen_mask);
         match propagate(&mut self.grid, &[coord]) {
-            Ok(propagated_cells) => {
+            Ok(prop_coords) => {
                 let outcome = if chosen_bit == TileMask::EMPTY_BIT {
                     WfcOutcome::CollapsedEmpty
                 } else {
@@ -402,6 +415,37 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                     });
                     WfcOutcome::CollapsedTile { tile }
                 };
+
+                let mut domain_deltas = Vec::with_capacity(prop_coords.len() + 1);
+                if full_mask != chosen_mask {
+                    domain_deltas.push(CellDomainDelta {
+                        coord,
+                        before_mask: full_mask.0,
+                        after_mask: chosen_mask.0,
+                    });
+                }
+                self.last_propagated.clear();
+                for p in prop_coords {
+                    let idx = self.grid.index_of(p);
+                    let before = pre_step_cells[idx].0;
+                    let after = self.grid.cells()[idx].0;
+                    if before != after {
+                        domain_deltas.push(CellDomainDelta {
+                            coord: p,
+                            before_mask: before,
+                            after_mask: after,
+                        });
+                        if p != coord {
+                            self.last_propagated.push(p);
+                        }
+                    }
+                }
+                let completed_qwirkles = if chosen_bit != TileMask::EMPTY_BIT {
+                    self.detect_completed_qwirkles(coord)
+                } else {
+                    Vec::new()
+                };
+                self.last_completed_qwirkles = completed_qwirkles.clone();
                 self.last_highlighted.clear();
                 self.last_highlighted.push(coord);
 
@@ -411,14 +455,21 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                     outcome,
                     entropy_before,
                     candidates_before,
-                    propagated_cells,
+                    propagated_cells: self.last_propagated.len(),
                     collapsed_count: self.grid.collapsed_count(),
                     total_cells: self.grid.total_cells(),
+                    domain_deltas,
+                    completed_qwirkles,
                 };
                 self.step_index += 1;
                 Some(event)
             }
-            Err(_) => Some(self.handle_contradiction(coord, entropy_before, candidates_before)),
+            Err(_) => Some(self.handle_contradiction(
+                coord,
+                entropy_before,
+                candidates_before,
+                &pre_step_cells,
+            )),
         }
     }
 
@@ -493,16 +544,44 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             .any(|nb| self.grid.in_bounds(nb) && self.grid.get(nb).single_tile().is_some())
     }
 
+    fn detect_completed_qwirkles(&self, origin: Coord) -> Vec<Vec<Coord>> {
+        let mut out = Vec::new();
+        for axis in Axis::ALL {
+            let mut lo = 0i32;
+            while {
+                let p = origin.offset(axis, lo - 1);
+                self.grid.in_bounds(p) && self.grid.get(p).single_tile().is_some()
+            } {
+                lo -= 1;
+            }
+            let mut hi = 0i32;
+            while {
+                let p = origin.offset(axis, hi + 1);
+                self.grid.in_bounds(p) && self.grid.get(p).single_tile().is_some()
+            } {
+                hi += 1;
+            }
+            if hi - lo + 1 == 6 {
+                let mut coords = Vec::with_capacity(6);
+                for d in lo..=hi {
+                    coords.push(origin.offset(axis, d));
+                }
+                out.push(coords);
+            }
+        }
+        out
+    }
+
     fn handle_contradiction(
         &mut self,
         trigger: Coord,
         entropy_before: f64,
         candidates_before: u32,
+        pre_step_cells: &[TileMask],
     ) -> GenerationEvent {
         self.backtrack_count += 1;
         self.total_backtracks += 1;
         let mut last_coord = trigger;
-        let mut propagated_cells = 0usize;
         let mut recovered = false;
 
         while self.backtrack_count <= self.config.max_backtracks {
@@ -515,7 +594,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
 
             if !cp.remaining_mask.is_empty() {
                 self.grid.set(cp.coord, cp.remaining_mask);
-                if let Ok(prop) = propagate(&mut self.grid, &[cp.coord]) {
+                if propagate(&mut self.grid, &[cp.coord]).is_ok() {
                     // If narrowing collapsed the cell into a single tile, record it.
                     if let Some(tile) = self.grid.get(cp.coord).single_tile() {
                         self.placed.push(PlacedTile {
@@ -525,7 +604,6 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                             player_id: None,
                         });
                     }
-                    propagated_cells = prop;
                     recovered = true;
                     break;
                 }
@@ -535,6 +613,10 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         }
 
         let mut restarted = false;
+        let mut domain_deltas = Vec::new();
+        self.last_propagated.clear();
+        self.last_completed_qwirkles.clear();
+
         if !recovered {
             if self.restart_count < self.config.max_restarts {
                 self.restart_count += 1;
@@ -554,8 +636,27 @@ impl<G: CollapseGuide> WfcGenerator<G> {
                     reason: "WFC exhausted backtracks and restarts".to_string(),
                 };
             }
+        } else {
+            for (idx, (&before, &after)) in pre_step_cells
+                .iter()
+                .zip(self.grid.cells().iter())
+                .enumerate()
+            {
+                if before != after {
+                    let c = self.grid.coord_of(idx);
+                    domain_deltas.push(CellDomainDelta {
+                        coord: c,
+                        before_mask: before.0,
+                        after_mask: after.0,
+                    });
+                    if c != last_coord {
+                        self.last_propagated.push(c);
+                    }
+                }
+            }
         }
 
+        let propagated_cells = self.last_propagated.len();
         self.last_highlighted.clear();
         self.last_highlighted.push(last_coord);
 
@@ -571,6 +672,8 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             propagated_cells,
             collapsed_count: self.grid.collapsed_count(),
             total_cells: self.grid.total_cells(),
+            domain_deltas,
+            completed_qwirkles: Vec::new(),
         };
         self.step_index += 1;
         event
@@ -586,6 +689,8 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             tiles,
             anchors: Vec::new(),
             highlighted: self.last_highlighted.clone(),
+            propagated: self.last_propagated.clone(),
+            completed_qwirkles: self.last_completed_qwirkles.clone(),
             cell_domains: Some(self.grid.domain_views()),
             metrics: self.grid.to_board().structural_metrics(),
         }
@@ -881,5 +986,57 @@ mod tests {
         wfc.run_with_observer(&mut rec);
         assert_eq!(*wfc.status(), RunStatus::Completed);
         assert!(wfc.grid().to_board().validate_full_state().is_ok());
+    }
+
+    #[test]
+    fn wfc_delta_replay_matches_final_grid_exactly() {
+        for (empty_weight, seed) in [(6.0, 42u64), (0.5, 13u64)] {
+            let cfg = WfcConfig {
+                width: 12,
+                height: 12,
+                seed,
+                empty_weight,
+                max_backtracks: 128,
+                max_restarts: 16,
+                ..WfcConfig::default()
+            };
+            let mut wfc = WfcGenerator::uniform(cfg);
+            let mut rec = RecordingObserver::new(SnapshotPolicy::FinalOnly);
+            wfc.run_with_observer(&mut rec);
+            assert_eq!(*wfc.status(), RunStatus::Completed);
+            let trace = rec.into_trace();
+            assert_eq!(trace.format_version, 2);
+
+            let mut replay = vec![TileMask::ALL_STATES; 12 * 12];
+            for r in &trace.records {
+                if let GenerationEvent::WfcStep {
+                    outcome,
+                    domain_deltas,
+                    ..
+                } = &r.event
+                {
+                    if matches!(
+                        outcome,
+                        WfcOutcome::Contradiction {
+                            restarted: true,
+                            ..
+                        }
+                    ) {
+                        replay.fill(TileMask::ALL_STATES);
+                    } else {
+                        for d in domain_deltas {
+                            let idx = (d.coord.y as usize) * 12 + (d.coord.x as usize);
+                            assert_eq!(
+                                replay[idx].0, d.before_mask,
+                                "delta before_mask mismatch at {:?}",
+                                d.coord
+                            );
+                            replay[idx] = TileMask(d.after_mask);
+                        }
+                    }
+                }
+            }
+            assert_eq!(replay.as_slice(), wfc.grid().cells());
+        }
     }
 }

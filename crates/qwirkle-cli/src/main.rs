@@ -1,5 +1,5 @@
-//! CLI entrypoint for running deterministic Qwirkle simulations, WFC generation,
-//! and offline trace rendering.
+//! CLI entrypoint for Qwirkle simulations, WFC generation, offline rendering,
+//! mode-wipe animations, comparison sheets, and telemetry SVG charts.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -10,11 +10,13 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use qwirkle_core::{
     BoardSnapshot, GenerationEvent, JsonLinesObserver, MetricsCsvObserver, Observer, QwirkleSim,
-    RecordingObserver, SimConfig, SnapshotPolicy, TieBreak, read_trace_json, write_trace_json,
+    RecordingObserver, SimConfig, SnapshotPolicy, TieBreak, event_step_info, read_trace_json,
+    write_trace_json,
 };
 use qwirkle_render::{
-    CameraMode, FrameExportObserver, FrameFormat, RenderColorMode, RenderOptions, Theme,
-    render_trace_frames, write_png, write_svg,
+    CameraMode, ChartMetric, FrameExportObserver, FrameFormat, RenderColorMode, RenderOptions,
+    Theme, load_csv_series, render_comparison_png, render_mode_wipe_frames, render_trace_frames,
+    write_line_chart_svg, write_png, write_svg,
 };
 use qwirkle_wfc::{CollapseGuide, WfcConfig, WfcGenerator, WfcSelectionMode};
 
@@ -22,7 +24,7 @@ use qwirkle_wfc::{CollapseGuide, WfcConfig, WfcGenerator, WfcSelectionMode};
 #[command(
     name = "qwirkle",
     version,
-    about = "Qwirkle & WFC organic structure generator"
+    about = "Qwirkle & WFC organic structure generator (Forged Neobrutalist renderer)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -31,12 +33,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run a deterministic Qwirkle simulation using the exhaustive parallel solver.
+    /// Run a deterministic Qwirkle simulation using the exhaustive solver.
     Sim(SimArgs),
     /// Run Wave Function Collapse (WFC) on a fixed grid with sound line propagation.
     Wfc(WfcArgs),
-    /// Re-render SVG/PNG images or steady-camera video frames from a saved JSON trace.
+    /// Re-render SVG/PNG images or steady/smooth-follow video frames from a saved JSON trace.
     Render(RenderArgs),
+    /// Generate synchronized multi-mode wipe transition frames from a saved trace.
+    Wipe(WipeArgs),
+    /// Compose multiple saved traces side-by-side into one comparison PNG.
+    Compare(CompareArgs),
+    /// Generate a neobrutalist SVG telemetry line chart from one or more MetricsCsvObserver CSVs.
+    Chart(ChartArgs),
 }
 
 #[derive(Copy, Clone, Debug, ValueEnum)]
@@ -109,6 +117,23 @@ impl From<CliColorMode> for RenderColorMode {
     }
 }
 
+fn parse_color_mode(s: &str) -> Result<RenderColorMode> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "qwirkle" => Ok(RenderColorMode::Qwirkle),
+        "age-heatmap" | "age_heatmap" | "age" => Ok(RenderColorMode::AgeHeatmap),
+        "player-territory" | "player_territory" | "players" => Ok(RenderColorMode::PlayerTerritory),
+        "organic-biome" | "organic_biome" | "biome" => Ok(RenderColorMode::OrganicBiome),
+        other => bail!("unknown color mode '{other}'"),
+    }
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum CliCameraMode {
+    Fit,
+    Fixed,
+    SmoothFollow,
+}
+
 #[derive(Copy, Clone, Debug, ValueEnum)]
 enum CliFrameFormat {
     Png,
@@ -126,6 +151,27 @@ impl From<CliFrameFormat> for FrameFormat {
     }
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum CliChartMetric {
+    Compactness,
+    Qwirkles,
+    Tiles,
+    OccupiedRatio,
+    Anchors,
+}
+
+impl From<CliChartMetric> for ChartMetric {
+    fn from(v: CliChartMetric) -> Self {
+        match v {
+            CliChartMetric::Compactness => ChartMetric::Compactness,
+            CliChartMetric::Qwirkles => ChartMetric::Qwirkles,
+            CliChartMetric::Tiles => ChartMetric::Tiles,
+            CliChartMetric::OccupiedRatio => ChartMetric::OccupiedRatio,
+            CliChartMetric::Anchors => ChartMetric::Anchors,
+        }
+    }
+}
+
 #[derive(Args, Debug)]
 struct RenderStyleArgs {
     #[arg(long, default_value_t = 48)]
@@ -137,6 +183,12 @@ struct RenderStyleArgs {
     theme: CliTheme,
     #[arg(long, value_enum, default_value_t = CliColorMode::Qwirkle)]
     color_mode: CliColorMode,
+    #[arg(long, value_enum, default_value_t = CliCameraMode::Fit)]
+    camera: CliCameraMode,
+    #[arg(long, default_value_t = 10)]
+    smooth_min_span: u32,
+    #[arg(long, default_value_t = 0.16)]
+    smooth_factor: f32,
     #[arg(long, default_value_t = false)]
     show_anchors: bool,
     #[arg(long, default_value_t = false)]
@@ -159,11 +211,19 @@ struct RenderStyleArgs {
 
 impl RenderStyleArgs {
     fn to_render_options(&self) -> RenderOptions {
+        let camera = match self.camera {
+            CliCameraMode::Fit | CliCameraMode::Fixed => CameraMode::FitSnapshot,
+            CliCameraMode::SmoothFollow => CameraMode::SmoothFollow {
+                min_span: self.smooth_min_span,
+                smoothing: self.smooth_factor,
+            },
+        };
         RenderOptions {
             cell_size: self.cell_size,
             max_dim: self.max_dim,
             theme: self.theme.into(),
             color_mode: self.color_mode.into(),
+            camera,
             show_anchors: self.show_anchors,
             show_age_border: self.show_age_border,
             show_highlights: !self.no_highlights,
@@ -244,6 +304,72 @@ struct RenderArgs {
     style: RenderStyleArgs,
 }
 
+#[derive(Args, Debug)]
+struct WipeArgs {
+    #[arg(long)]
+    trace: PathBuf,
+    #[arg(long)]
+    frames_dir: PathBuf,
+    #[arg(
+        long,
+        default_value = "qwirkle,age-heatmap,player-territory,organic-biome"
+    )]
+    modes: String,
+    #[arg(long, default_value_t = 30)]
+    transition_frames: usize,
+    #[arg(long, default_value_t = 12)]
+    hold_frames: usize,
+    #[arg(long, default_value_t = 48)]
+    cell_size: u32,
+    #[arg(long)]
+    max_dim: Option<u32>,
+    #[arg(long, value_enum, default_value_t = CliTheme::Dark)]
+    theme: CliTheme,
+    #[arg(long, default_value_t = false)]
+    no_highlights: bool,
+}
+
+#[derive(Args, Debug)]
+struct CompareArgs {
+    #[arg(long, num_args = 1..)]
+    traces: Vec<PathBuf>,
+    #[arg(long)]
+    out_png: PathBuf,
+    #[arg(long, default_value_t = 48)]
+    cell_size: u32,
+    #[arg(long, default_value_t = 1200)]
+    max_dim: u32,
+    #[arg(long, default_value_t = 24)]
+    gap: u32,
+    #[arg(long, value_enum, default_value_t = CliColorMode::Qwirkle)]
+    color_mode: CliColorMode,
+    #[arg(long, value_enum, default_value_t = CliTheme::Dark)]
+    theme: CliTheme,
+    #[arg(long, default_value_t = false)]
+    no_highlights: bool,
+}
+
+#[derive(Args, Debug)]
+struct ChartArgs {
+    /// Series specs formatted as `LABEL=PATH_TO_CSV`.
+    #[arg(long, num_args = 1..)]
+    series: Vec<String>,
+    #[arg(long, value_enum, default_value_t = CliChartMetric::Compactness)]
+    metric: CliChartMetric,
+    #[arg(long)]
+    out_svg: PathBuf,
+    #[arg(long)]
+    title: Option<String>,
+    #[arg(long, default_value = "Step")]
+    x_label: String,
+    #[arg(long, value_enum, default_value_t = CliTheme::Dark)]
+    theme: CliTheme,
+    #[arg(long, default_value_t = 1200)]
+    width: u32,
+    #[arg(long, default_value_t = 640)]
+    height: u32,
+}
+
 struct CompositeObserver {
     recorder: RecordingObserver,
     jsonl: Option<JsonLinesObserver<BufWriter<File>>>,
@@ -267,15 +393,43 @@ impl Observer for CompositeObserver {
     }
 
     fn on_event(&mut self, event: &GenerationEvent, snapshot: Option<&BoardSnapshot>) {
-        self.recorder.on_event(event, snapshot);
+        // Dispatch snapshot strictly according to each child's own policy so CSV telemetry
+        // never bloats RecordingObserver's JSON trace.
+        let (step, is_final) = event_step_info(event);
+        let rec_snap = if self
+            .recorder
+            .snapshot_policy()
+            .should_capture(step, is_final)
+        {
+            snapshot
+        } else {
+            None
+        };
+        self.recorder.on_event(event, rec_snap);
+
         if let Some(j) = &mut self.jsonl {
-            j.on_event(event, snapshot);
+            let s = if j.snapshot_policy().should_capture(step, is_final) {
+                snapshot
+            } else {
+                None
+            };
+            j.on_event(event, s);
         }
         if let Some(c) = &mut self.metrics_csv {
-            c.on_event(event, snapshot);
+            let s = if c.snapshot_policy().should_capture(step, is_final) {
+                snapshot
+            } else {
+                None
+            };
+            c.on_event(event, s);
         }
         if let Some(f) = &mut self.frames {
-            f.on_event(event, snapshot);
+            let s = if f.snapshot_policy().should_capture(step, is_final) {
+                snapshot
+            } else {
+                None
+            };
+            f.on_event(event, s);
         }
     }
 }
@@ -318,15 +472,13 @@ fn open_metrics_csv_observer(
 }
 
 fn flush_sinks(obs: &mut CompositeObserver) -> Result<()> {
-    if let Some(j) = obs.jsonl.take() {
-        let mut j = j;
+    if let Some(mut j) = obs.jsonl.take() {
         if let Some(err) = j.take_error() {
             bail!("JSONL write error: {err}");
         }
         j.into_inner().flush().context("failed to flush JSONL")?;
     }
-    if let Some(c) = obs.metrics_csv.take() {
-        let mut c = c;
+    if let Some(mut c) = obs.metrics_csv.take() {
         if let Some(err) = c.take_error() {
             bail!("CSV metrics write error: {err}");
         }
@@ -343,6 +495,9 @@ fn main() -> Result<()> {
         Command::Sim(args) => run_sim(args),
         Command::Wfc(args) => run_wfc(args),
         Command::Render(args) => run_render(args),
+        Command::Wipe(args) => run_wipe(args),
+        Command::Compare(args) => run_compare(args),
+        Command::Chart(args) => run_chart(args),
     }
 }
 
@@ -565,6 +720,120 @@ fn run_render(args: RenderArgs) -> Result<()> {
         start.elapsed().as_secs_f64(),
         trace.seed,
         trace.records.len()
+    );
+    Ok(())
+}
+
+fn run_wipe(args: WipeArgs) -> Result<()> {
+    let start = Instant::now();
+    let trace = read_trace_json(&args.trace)
+        .with_context(|| format!("failed to load trace {}", args.trace.display()))?;
+    let snap = trace
+        .final_snapshot
+        .as_ref()
+        .or_else(|| trace.records.iter().rev().find_map(|r| r.snapshot.as_ref()))
+        .context("trace contains no snapshot to wipe")?;
+
+    let modes: Vec<RenderColorMode> = args
+        .modes
+        .split(',')
+        .map(parse_color_mode)
+        .collect::<Result<_>>()?;
+    let opts = RenderOptions {
+        cell_size: args.cell_size,
+        max_dim: args.max_dim,
+        theme: args.theme.into(),
+        show_highlights: !args.no_highlights,
+        ..RenderOptions::default()
+    };
+    let frames = render_mode_wipe_frames(
+        snap,
+        &modes,
+        &args.frames_dir,
+        &opts,
+        args.transition_frames,
+        args.hold_frames,
+    )?;
+    println!(
+        "wipe completed in {:.3}s: modes={} frames={frames} dir={}",
+        start.elapsed().as_secs_f64(),
+        modes.len(),
+        args.frames_dir.display()
+    );
+    Ok(())
+}
+
+fn run_compare(args: CompareArgs) -> Result<()> {
+    let start = Instant::now();
+    if args.traces.is_empty() {
+        bail!("--traces requires at least one trace JSON path");
+    }
+    let mut loaded = Vec::with_capacity(args.traces.len());
+    for path in &args.traces {
+        loaded.push(
+            read_trace_json(path).with_context(|| format!("failed to load {}", path.display()))?,
+        );
+    }
+    let mut snaps = Vec::with_capacity(loaded.len());
+    for (trace, path) in loaded.iter().zip(args.traces.iter()) {
+        let snap = trace
+            .final_snapshot
+            .as_ref()
+            .or_else(|| trace.records.iter().rev().find_map(|r| r.snapshot.as_ref()))
+            .with_context(|| format!("trace {} contains no snapshot", path.display()))?;
+        snaps.push(snap);
+    }
+    let opts = RenderOptions {
+        cell_size: args.cell_size,
+        max_dim: Some(args.max_dim),
+        theme: args.theme.into(),
+        color_mode: args.color_mode.into(),
+        show_highlights: !args.no_highlights,
+        ..RenderOptions::default()
+    };
+    render_comparison_png(&snaps, &args.out_png, &opts, args.gap)?;
+    println!(
+        "comparison sheet written in {:.3}s: panels={} out={}",
+        start.elapsed().as_secs_f64(),
+        snaps.len(),
+        args.out_png.display()
+    );
+    Ok(())
+}
+
+fn run_chart(args: ChartArgs) -> Result<()> {
+    let start = Instant::now();
+    let metric: ChartMetric = args.metric.into();
+    if args.series.is_empty() {
+        bail!("--series requires at least one LABEL=CSV_PATH argument");
+    }
+    let mut series = Vec::with_capacity(args.series.len());
+    for spec in &args.series {
+        let (label, path_str) = spec
+            .split_once('=')
+            .with_context(|| format!("expected LABEL=PATH, got '{spec}'"))?;
+        series.push(load_csv_series(
+            PathBuf::from(path_str).as_path(),
+            label,
+            metric,
+        )?);
+    }
+    let title = args.title.unwrap_or_else(|| metric.label().to_string());
+    write_line_chart_svg(
+        &args.out_svg,
+        &title,
+        &args.x_label,
+        metric.label(),
+        &series,
+        args.theme.into(),
+        args.width,
+        args.height,
+    )?;
+    println!(
+        "chart written in {:.3}s: series={} out={}",
+        start.elapsed().as_secs_f64(),
+        series.len(),
+        args.out_svg.display()
     );
     Ok(())
 }

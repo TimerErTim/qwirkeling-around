@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QWIRKELING AROUND // Interactive Forge &amp; WFC Atlas</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-left">
+      <div class="brand-badge">RUNE ENGINE // WASM</div>
+      <h1>QWIRKELING AROUND</h1>
+      <p class="subtitle">Exhaustive Qwirkle Solver &amp; Wave Function Collapse Cartography</p>
+    </div>
+    <div class="masthead-right">
+      <button id="theme-toggle" class="btn btn-gold" type="button">GONDOR PARCHMENT</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Control Ledger -->
+    <aside class="panel controls-panel">
+      <div class="panel-stripe"></div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-mode="sim" type="button">SOLVER</button>
+        <button class="tab" data-mode="wfc" type="button">WFC</button>
+        <button class="tab" data-mode="trace" type="button">TRACE</button>
+      </div>
+
+      <!-- Solver Parameters -->
+      <section id="params-sim" class="param-group">
+        <div class="field-row">
+          <label for="sim-players">PLAYERS <span id="sim-players-val" class="val">4</span></label>
+          <input id="sim-players" type="range" min="1" max="12" value="4" />
+        </div>
+        <div class="field-row">
+          <label for="sim-stones">STONES <span id="sim-stones-val" class="val">144</span></label>
+          <input id="sim-stones" type="range" min="36" max="1500" step="12" value="144" />
+        </div>
+        <div class="field-row inline">
+          <label for="sim-seed">SEED</label>
+          <div class="seed-wrap">
+            <input id="sim-seed" type="number" value="42" />
+            <button id="sim-rand-seed" class="btn btn-sm" type="button" title="Random Seed">&#9856;</button>
+          </div>
+        </div>
+        <div class="field-row inline">
+          <label for="sim-tiebreak">TIE-BREAK</label>
+          <select id="sim-tiebreak">
+            <option value="lex">LEXICOGRAPHIC</option>
+            <option value="avoid5">AVOID 5-LINE</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label for="sim-swap">SWAP THRESHOLD <span id="sim-swap-val" class="val">0</span></label>
+          <input id="sim-swap" type="range" min="0" max="12" value="0" />
+        </div>
+        <button id="btn-gen-sim" class="btn btn-gold full" type="button">FORGE NEW RUN</button>
+      </section>
+
+      <!-- WFC Parameters -->
+      <section id="params-wfc" class="param-group hidden">
+        <div class="field-row">
+          <label for="wfc-size">GRID <span id="wfc-size-val" class="val">18&times;18</span></label>
+          <input id="wfc-size" type="range" min="8" max="48" step="2" value="18" />
+        </div>
+        <div class="field-row inline">
+          <label for="wfc-mode">SELECTION</label>
+          <select id="wfc-mode">
+            <option value="frontier">FRONTIER</option>
+            <option value="global">GLOBAL</option>
+          </select>
+        </div>
+        <div class="field-row inline">
+          <label for="wfc-guide">GUIDE</label>
+          <select id="wfc-guide">
+            <option value="affinity">AFFINITY (QWIRKLE)</option>
+            <option value="uniform">UNIFORM</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label for="wfc-empty">EMPTY WEIGHT <span id="wfc-empty-val" class="val">2.5</span></label>
+          <input id="wfc-empty" type="range" min="0.5" max="12" step="0.5" value="2.5" />
+        </div>
+        <div class="field-row">
+          <label for="wfc-bonus">LINE BONUS <span id="wfc-bonus-val" class="val">2.5</span></label>
+          <input id="wfc-bonus" type="range" min="0" max="8" step="0.5" value="2.5" />
+        </div>
+        <div class="field-row inline">
+          <label for="wfc-seed">SEED</label>
+          <div class="seed-wrap">
+            <input id="wfc-seed" type="number" value="42" />
+            <button id="wfc-rand-seed" class="btn btn-sm" type="button" title="Random Seed">&#9856;</button>
+          </div>
+        </div>
+        <label class="check-row">
+          <input id="wfc-stop-frontier" type="checkbox" />
+          <span>STOP ON EMPTY FRONTIER</span>
+        </label>
+        <button id="btn-gen-wfc" class="btn btn-gold full" type="button">SUMMON WFC GRID</button>
+      </section>
+
+      <!-- Trace Loader -->
+      <section id="params-trace" class="param-group hidden">
+        <div id="drop-zone" class="drop-zone">
+          <p>DROP v2 <code>.JSON</code> TRACE HERE</p>
+          <label class="btn btn-gold" for="trace-file">CHOOSE FILE</label>
+          <input id="trace-file" type="file" accept=".json,application/json" hidden />
+        </div>
+        <p class="hint">Supports lossless Motion Canvas v2 WFC delta replay &amp; Qwirkle turn traces.</p>
+      </section>
+
+      <div class="divider"></div>
+
+      <!-- Visual Modes -->
+      <div class="section-label">CARTOGRAPHY MODE</div>
+      <div class="mode-grid">
+        <button class="chip active" data-cm="qwirkle" type="button">QWIRKLE</button>
+        <button class="chip" data-cm="age-heatmap" type="button">FORGE HEAT</button>
+        <button class="chip" data-cm="player-territory" type="button">FACTIONS</button>
+        <button class="chip" data-cm="organic-biome" type="button">BIOMES</button>
+      </div>
+
+      <label class="check-row">
+        <input id="wipe-enable" type="checkbox" />
+        <span>SPLIT-SCREEN WIPE</span>
+      </label>
+      <div id="wipe-controls" class="field-row inline hidden">
+        <label for="wipe-mode-b">RIGHT SIDE</label>
+        <select id="wipe-mode-b">
+          <option value="organic-biome">BIOMES</option>
+          <option value="age-heatmap">FORGE HEAT</option>
+          <option value="player-territory">FACTIONS</option>
+          <option value="qwirkle">QWIRKLE</option>
+        </select>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="section-label">OVERLAYS</div>
+      <div class="checks-grid">
+        <label class="check-row"><input id="ov-anchors" type="checkbox" checked /><span>ANCHORS</span></label>
+        <label class="check-row"><input id="ov-highlights" type="checkbox" checked /><span>CURSORS</span></label>
+        <label class="check-row"><input id="ov-domains" type="checkbox" checked /><span>WFC PIPS</span></label>
+        <label class="check-row"><input id="ov-autozoom" type="checkbox" checked /><span>AUTO-FIT</span></label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="section-label">EXPORTS</div>
+      <div class="export-grid">
+        <button id="btn-export-png" class="btn btn-sm" type="button">PNG</button>
+        <button id="btn-export-svg" class="btn btn-sm" type="button">SVG</button>
+        <button id="btn-export-json" class="btn btn-sm" type="button">TRACE JSON</button>
+      </div>
+    </aside>
+
+    <!-- Main Interactive Viewport -->
+    <section class="stage-column">
+      <div class="panel canvas-panel">
+        <div class="canvas-topbar">
+          <span id="status-badge" class="badge">INITIALIZING WASM...</span>
+          <div class="topbar-right">
+            <span id="step-readout" class="mono">STEP 0 / 0</span>
+            <button id="btn-fit" class="btn btn-sm" type="button">FIT VIEW</button>
+          </div>
+        </div>
+        <div id="canvas-wrap" class="canvas-wrap">
+          <canvas id="board-canvas"></canvas>
+          <div id="wipe-handle" class="wipe-handle hidden" aria-label="Drag to wipe color modes">
+            <div class="wipe-knob">&#9664;&#9654;</div>
+          </div>
+          <div id="inspector-card" class="inspector-card hidden"></div>
+        </div>
+        <!-- Playback Scrubber -->
+        <div class="playback-bar">
+          <button id="btn-reset" class="btn btn-sm" type="button" title="Reset">&#9198;</button>
+          <button id="btn-prev" class="btn btn-sm" type="button" title="Step Back">&#9664;</button>
+          <button id="btn-play" class="btn btn-gold btn-sm" type="button">PLAY</button>
+          <button id="btn-next" class="btn btn-sm" type="button" title="Step Forward">&#9654;</button>
+          <button id="btn-end" class="btn btn-sm" type="button" title="Run to End">&#9197;</button>
+          <input id="timeline" class="timeline" type="range" min="0" max="0" value="0" />
+          <label class="speed-wrap">
+            <span>SPD</span>
+            <input id="speed" type="range" min="1" max="60" value="18" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Telemetry Stat Sheet -->
+      <div class="telemetry-grid">
+        <div class="panel stat-card">
+          <div class="stat-head"><span>TILES</span><strong id="stat-tiles">0</strong></div>
+          <svg id="spark-tiles" class="sparkline" viewBox="0 0 220 48"></svg>
+        </div>
+        <div class="panel stat-card">
+          <div class="stat-head"><span>QWIRKLES</span><strong id="stat-qwirkles">0</strong></div>
+          <svg id="spark-qwirkles" class="sparkline" viewBox="0 0 220 48"></svg>
+        </div>
+        <div class="panel stat-card">
+          <div class="stat-head"><span>COMPACTNESS</span><strong id="stat-compact">0.00</strong></div>
+          <svg id="spark-compact" class="sparkline" viewBox="0 0 220 48"></svg>
+        </div>
+        <div class="panel stat-card">
+          <div class="stat-head"><span id="stat-extra-label">FRONTIER</span><strong id="stat-extra">0</strong></div>
+          <svg id="spark-extra" class="sparkline" viewBox="0 0 220 48"></svg>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

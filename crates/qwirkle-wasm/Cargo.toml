@@ -1,0 +1,15 @@
+[package]
+name = "qwirkle-wasm"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+qwirkle-core = { workspace = true, default-features = false }
+qwirkle-render = { workspace = true, default-features = false }
+qwirkle-wfc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+wasm-bindgen = { workspace = true }

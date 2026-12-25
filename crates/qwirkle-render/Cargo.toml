@@ -3,9 +3,13 @@ name = "qwirkle-render"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon", "qwirkle-core/parallel"]
+
 [dependencies]
-qwirkle-core = { workspace = true }
-rayon = { workspace = true }
+qwirkle-core = { workspace = true, default-features = false }
+rayon = { workspace = true, optional = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tiny-skia = { workspace = true }

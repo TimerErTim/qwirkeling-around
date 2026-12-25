@@ -3,10 +3,14 @@ name = "qwirkle-core"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
+
 [dependencies]
 rand = { workspace = true }
 rand_chacha = { workspace = true }
-rayon = { workspace = true }
+rayon = { workspace = true, optional = true }
 rustc-hash = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

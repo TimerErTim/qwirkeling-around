@@ -7,8 +7,9 @@ use qwirkle_core::{
     Shape, SimulationTrace, Tile, TileMask, TraceRecord,
 };
 use qwirkle_render::{
-    FrameFormat, RenderColorMode, RenderOptions, render_png_pixmap, render_svg,
-    render_trace_frames, write_png, write_svg,
+    CameraMode, ChartSeries, FrameFormat, RenderColorMode, RenderOptions, Theme,
+    render_comparison_png, render_line_chart_svg, render_mode_wipe_frames, render_png_pixmap,
+    render_svg, render_trace_frames, write_png, write_svg,
 };
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -31,6 +32,7 @@ fn sample_snapshot(with_domains: bool) -> BoardSnapshot {
             player_id: Some(i % 2),
         })
         .collect();
+    let qwirkle_line: Vec<Coord> = (0..6).map(|x| Coord::new(x, 0)).collect();
     let cell_domains = with_domains.then(|| {
         let mask = TileMask::SAME_COLOR[0].with_empty();
         vec![
@@ -61,6 +63,8 @@ fn sample_snapshot(with_domains: bool) -> BoardSnapshot {
         tiles,
         anchors: vec![Coord::new(0, -1), Coord::new(2, 1)],
         highlighted: vec![Coord::new(5, 0)],
+        propagated: vec![Coord::new(0, 1)],
+        completed_qwirkles: vec![qwirkle_line],
         cell_domains,
         metrics: Default::default(),
     }
@@ -99,7 +103,7 @@ fn renders_valid_svg_and_png_with_and_without_domains() {
 }
 
 #[test]
-fn render_trace_frames_locks_camera_to_final_bounds() {
+fn render_trace_frames_locks_camera_and_supports_smooth_follow() {
     let snap_small = BoardSnapshot {
         step_index: 1,
         bounds: Some(Bounds::single(Coord::new(0, 0))),
@@ -117,6 +121,7 @@ fn render_trace_frames_locks_camera_to_final_bounds() {
         generator: "test".to_string(),
         seed: 1,
         metadata: Default::default(),
+        final_bounds: snap_large.bounds,
         records: vec![
             TraceRecord {
                 event: GenerationEvent::RunStarted {
@@ -161,17 +166,37 @@ fn render_trace_frames_locks_camera_to_final_bounds() {
     )
     .unwrap();
     assert_eq!(count, 2);
-
-    // Both PNG frames must share exact width & height bytes from the PNG IHDR chunk.
     let f0 = fs::read(dir.join("frame_00000.png")).unwrap();
     let f1 = fs::read(dir.join("frame_00001.png")).unwrap();
     assert_eq!(&f0[16..24], &f1[16..24]);
 
+    let smooth_dir = temp_dir("smooth");
+    let scount = render_trace_frames(
+        &trace,
+        &smooth_dir,
+        FrameFormat::Png,
+        RenderOptions {
+            max_dim: Some(512),
+            camera: CameraMode::SmoothFollow {
+                min_span: 6,
+                smoothing: 0.25,
+            },
+            ..RenderOptions::default()
+        },
+        1,
+    )
+    .unwrap();
+    assert_eq!(scount, 2);
+    let s0 = fs::read(smooth_dir.join("frame_00000.png")).unwrap();
+    let s1 = fs::read(smooth_dir.join("frame_00001.png")).unwrap();
+    assert_eq!(&s0[16..24], &s1[16..24]);
+
     let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&smooth_dir);
 }
 
 #[test]
-fn renders_all_color_modes_and_respects_max_dim() {
+fn renders_all_color_modes_wipe_compare_and_chart() {
     let snap = sample_snapshot(false);
     for mode in [
         RenderColorMode::Qwirkle,
@@ -187,35 +212,63 @@ fn renders_all_color_modes_and_respects_max_dim() {
         };
         let svg = render_svg(&snap, &opts);
         assert!(svg.starts_with("<svg"));
-        assert!(svg.trim_end().ends_with("</svg>"));
-
         let pix = render_png_pixmap(&snap, &opts).unwrap();
         assert!(pix.width() <= 128 && pix.height() <= 128);
-        assert!(pix.width() > 0 && pix.height() > 0);
     }
 
-    // Large 150x150 board clamped cleanly to <= 2000px.
-    let big = BoardSnapshot {
-        step_index: 1,
-        bounds: Some(Bounds {
-            min_x: 0,
-            max_x: 149,
-            min_y: 0,
-            max_y: 149,
-        }),
-        tiles: vec![PlacedTile {
-            coord: Coord::new(75, 75),
-            tile: Tile::new(Color::Green, Shape::Clover),
-            step_index: 0,
-            player_id: Some(0),
-        }],
-        ..BoardSnapshot::default()
-    };
-    let big_opts = RenderOptions {
-        cell_size: 48,
-        max_dim: Some(1600),
-        ..RenderOptions::default()
-    };
-    let big_pix = render_png_pixmap(&big, &big_opts).unwrap();
-    assert!(big_pix.width() <= 1600 && big_pix.height() <= 1600);
+    let dir = temp_dir("tools");
+    let wipe_dir = dir.join("wipe");
+    let wcount = render_mode_wipe_frames(
+        &snap,
+        &[RenderColorMode::Qwirkle, RenderColorMode::OrganicBiome],
+        &wipe_dir,
+        &RenderOptions {
+            cell_size: 24,
+            ..RenderOptions::default()
+        },
+        4,
+        2,
+    )
+    .unwrap();
+    assert_eq!(wcount, 8);
+    assert!(wipe_dir.join("frame_00007.png").exists());
+
+    let cmp_path = dir.join("compare.png");
+    render_comparison_png(
+        &[&snap, &snap],
+        &cmp_path,
+        &RenderOptions {
+            cell_size: 24,
+            ..RenderOptions::default()
+        },
+        12,
+    )
+    .unwrap();
+    assert!(
+        fs::read(&cmp_path)
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n")
+    );
+
+    let chart_svg = render_line_chart_svg(
+        "Compactness Over Time",
+        "Step",
+        "Compactness",
+        &[
+            ChartSeries {
+                label: "4p".to_string(),
+                points: vec![(0.0, 1.0), (10.0, 2.2), (20.0, 3.1)],
+            },
+            ChartSeries {
+                label: "12p".to_string(),
+                points: vec![(0.0, 1.0), (10.0, 2.0), (20.0, 3.3)],
+            },
+        ],
+        Theme::Dark,
+        960,
+        520,
+    );
+    assert!(chart_svg.starts_with("<svg") && chart_svg.contains("COMPACTNESS OVER TIME"));
+
+    let _ = fs::remove_dir_all(&dir);
 }

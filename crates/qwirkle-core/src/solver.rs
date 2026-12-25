@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -166,21 +167,22 @@ fn best_anchored_move(
     let max_subset_len = (1..=6).rev().find(|&l| !subsets_by_len[l].is_empty())?;
     let anchors: Vec<Coord> = board.anchors().iter().copied().collect();
 
-    if anchors.len() < 32 {
-        anchors
-            .iter()
-            .filter_map(|&anchor| {
-                search_anchor(board, anchor, subsets_by_len, max_subset_len, tie_break)
-            })
-            .reduce(|a, b| pick_better(a, b, tie_break))
-    } else {
-        anchors
+    #[cfg(feature = "parallel")]
+    if anchors.len() >= 32 {
+        return anchors
             .par_iter()
             .filter_map(|&anchor| {
                 search_anchor(board, anchor, subsets_by_len, max_subset_len, tie_break)
             })
-            .reduce_with(|a, b| pick_better(a, b, tie_break))
+            .reduce_with(|a, b| pick_better(a, b, tie_break));
     }
+
+    anchors
+        .iter()
+        .filter_map(|&anchor| {
+            search_anchor(board, anchor, subsets_by_len, max_subset_len, tie_break)
+        })
+        .reduce(|a, b| pick_better(a, b, tie_break))
 }
 
 fn search_anchor(

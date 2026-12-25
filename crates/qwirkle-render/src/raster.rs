@@ -1,11 +1,11 @@
-//! Anti-aliased PNG renderer built on `tiny-skia` matching [`crate::svg`] silhouettes.
+//! Anti-aliased PNG renderer in Forged Neobrutalist / raw fantasy tactical-RPG style.
 
 use std::fs;
 use std::path::Path;
 
-use qwirkle_core::{BoardSnapshot, PlacedTile, Shape, TileMask};
+use qwirkle_core::{BoardSnapshot, Coord, PlacedTile, Shape, TileMask};
 use tiny_skia::{
-    Color as SkiaColor, FillRule, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+    Color as SkiaColor, FillRule, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
 
 use crate::RenderError;
@@ -15,7 +15,7 @@ use crate::palette::{Palette, RenderColorMode, Rgb};
 
 const MAX_DIM_PX: u32 = 16_384;
 
-fn skia_color(rgb: Rgb, alpha: f32) -> SkiaColor {
+pub(crate) fn skia_color(rgb: Rgb, alpha: f32) -> SkiaColor {
     SkiaColor::from_rgba(
         rgb.r as f32 / 255.0,
         rgb.g as f32 / 255.0,
@@ -32,19 +32,26 @@ fn fill_paint(rgb: Rgb, alpha: f32) -> Paint<'static> {
     paint
 }
 
-fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
-    let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
-    let k = 0.552_284_8 * r;
+fn sharp_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+    if r <= 0.25 {
+        let mut pb = PathBuilder::new();
+        pb.move_to(x, y);
+        pb.line_to(x + w, y);
+        pb.line_to(x + w, y + h);
+        pb.line_to(x, y + h);
+        pb.close();
+        return pb.finish();
+    }
+    let r = r.min(w * 0.5).min(h * 0.5);
     let mut pb = PathBuilder::new();
     pb.move_to(x + r, y);
     pb.line_to(x + w - r, y);
-    pb.cubic_to(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+    pb.line_to(x + w, y + r);
     pb.line_to(x + w, y + h - r);
-    pb.cubic_to(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+    pb.line_to(x + w - r, y + h);
     pb.line_to(x + r, y + h);
-    pb.cubic_to(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+    pb.line_to(x, y + h - r);
     pb.line_to(x, y + r);
-    pb.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
     pb.close();
     pb.finish()
 }
@@ -72,32 +79,51 @@ pub fn render_png_pixmap(
             height: vp.height_px,
         })?;
     let pal = Palette::for_theme(opts.theme);
-    pixmap.fill(skia_color(pal.background, 1.0));
+    pixmap.fill(skia_color(pal.bg_base, 1.0));
 
-    let cs = vp.cell_size as f32;
+    let cs = vp.cell_size;
     let id = Transform::identity();
 
-    // Grid lines (suppressed automatically on dense sub-12px cells).
-    if opts.show_grid && vp.cell_size >= 12 {
+    // Tactical crosshair map grid (when cells >= 14px).
+    if opts.show_grid && cs >= 14.0 {
+        let (gx0, gx1, gy0, gy1) = vp.visible_grid_range();
         let grid_paint = fill_paint(pal.grid_line, 1.0);
-        for x in 0..=vp.bounds.width() {
-            let px = x as f32 * cs;
+        let tick_paint = fill_paint(pal.grid_dot, 1.0);
+        for x in gx0..=gx1 {
+            let px = (x as f32 - vp.min_x) * cs;
             if let Some(rect) = Rect::from_xywh(px, 0.0, 1.0, vp.height_px as f32) {
                 pixmap.fill_rect(rect, &grid_paint, id, None);
             }
         }
-        for y in 0..=vp.bounds.height() {
-            let py = y as f32 * cs;
+        for y in gy0..=gy1 {
+            let py = (y as f32 - vp.min_y) * cs;
             if let Some(rect) = Rect::from_xywh(0.0, py, vp.width_px as f32, 1.0) {
                 pixmap.fill_rect(rect, &grid_paint, id, None);
             }
         }
+        let tick = 3.0f32.min(cs * 0.12);
+        for y in gy0..=gy1 {
+            let py = (y as f32 - vp.min_y) * cs;
+            for x in gx0..=gx1 {
+                let px = (x as f32 - vp.min_x) * cs;
+                if let Some(h) = Rect::from_xywh(px - tick, py - 0.5, tick * 2.0, 1.0) {
+                    pixmap.fill_rect(h, &tick_paint, id, None);
+                }
+                if let Some(v) = Rect::from_xywh(px - 0.5, py - tick, 1.0, tick * 2.0) {
+                    pixmap.fill_rect(v, &tick_paint, id, None);
+                }
+            }
+        }
     }
 
-    // WFC entropy & superposition mini-dots.
+    // WFC uncollapsed cells: sharp ink-bordered cells with square 6x6 micro-pips.
     if opts.show_wfc_domains
         && let Some(domains) = &snapshot.cell_domains
     {
+        let thin_stroke = Stroke {
+            width: 1.5,
+            ..Stroke::default()
+        };
         for dom in domains {
             if dom.collapsed || !vp.contains(dom.coord) {
                 continue;
@@ -105,25 +131,36 @@ pub fn render_png_pixmap(
             let (ox, oy) = vp.cell_origin(dom.coord);
             let t = (dom.tile_candidates as f32 / 36.0).clamp(0.0, 1.0);
             let bg = pal.entropy_low.lerp(pal.entropy_high, t);
-            if let Some(path) = rounded_rect_path(ox + 1.0, oy + 1.0, cs - 2.0, cs - 2.0, cs * 0.08)
-            {
-                pixmap.fill_path(&path, &fill_paint(bg, 0.55), FillRule::Winding, id, None);
+            let border = if dom.tile_candidates <= 6 {
+                pal.propagated
+            } else {
+                pal.ink
+            };
+            if let Some(path) = sharp_rect_path(
+                ox + 1.5,
+                oy + 1.5,
+                (cs - 3.0).max(1.0),
+                (cs - 3.0).max(1.0),
+                0.0,
+            ) {
+                pixmap.fill_path(&path, &fill_paint(bg, 1.0), FillRule::Winding, id, None);
+                pixmap.stroke_path(&path, &fill_paint(border, 1.0), &thin_stroke, id, None);
             }
             let mask = TileMask(dom.mask);
             let inset = cs * 0.14;
-            let span = cs - inset * 2.0;
+            let span = (cs - inset * 2.0).max(1.0);
             let step = span / 6.0;
-            let dot_r = (step * 0.34).max(0.8);
+            let pip = (step * 0.68).max(1.2);
+            let pip_off = (step - pip) * 0.5;
             for tile in mask.iter_tiles() {
                 let c = tile.color_u8() as f32;
                 let s = tile.shape_u8() as f32;
-                let cx = ox + inset + (s + 0.5) * step;
-                let cy = oy + inset + (c + 0.5) * step;
-                if let Some(circle) = PathBuilder::from_circle(cx, cy, dot_r) {
-                    pixmap.fill_path(
-                        &circle,
+                let px = ox + inset + s * step + pip_off;
+                let py = oy + inset + c * step + pip_off;
+                if let Some(rect) = Rect::from_xywh(px, py, pip, pip) {
+                    pixmap.fill_rect(
+                        rect,
                         &fill_paint(pal.tile_color(tile.color()), 1.0),
-                        FillRule::Winding,
                         id,
                         None,
                     );
@@ -132,17 +169,33 @@ pub fn render_png_pixmap(
         }
     }
 
-    // Optional anchor markers.
+    // Anchors: sharp tactical diamonds.
     if opts.show_anchors {
-        let anchor_paint = fill_paint(pal.anchor, 0.65);
-        let r = (cs * 0.10).max(1.5);
+        let anchor_paint = fill_paint(pal.anchor, 1.0);
+        let ink_paint = fill_paint(pal.ink, 1.0);
+        let stroke = Stroke {
+            width: 1.4,
+            ..Stroke::default()
+        };
+        let r = (cs * 0.13).max(2.0);
         for &coord in &snapshot.anchors {
             if !vp.contains(coord) {
                 continue;
             }
             let (ox, oy) = vp.cell_origin(coord);
-            if let Some(circle) = PathBuilder::from_circle(ox + cs * 0.5, oy + cs * 0.5, r) {
-                pixmap.fill_path(&circle, &anchor_paint, FillRule::Winding, id, None);
+            let cx = ox + cs * 0.5;
+            let cy = oy + cs * 0.5;
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx, cy - r);
+            pb.line_to(cx + r, cy);
+            pb.line_to(cx, cy + r);
+            pb.line_to(cx - r, cy);
+            pb.close();
+            if let Some(path) = pb.finish() {
+                pixmap.fill_path(&path, &anchor_paint, FillRule::Winding, id, None);
+                if cs >= 16.0 {
+                    pixmap.stroke_path(&path, &ink_paint, &stroke, id, None);
+                }
             }
         }
     }
@@ -159,34 +212,55 @@ pub fn render_png_pixmap(
         if !vp.contains(pt.coord) {
             continue;
         }
-        draw_tile_pixmap(
-            &mut pixmap,
-            pt,
-            &vp,
-            pal,
-            opts.color_mode,
-            opts.show_age_border,
-            max_step,
-        );
+        draw_tile_pixmap(&mut pixmap, pt, &vp, pal, opts, max_step);
     }
 
-    // Highlights.
+    // Chunky Ring-Gold Qwirkle celebration frames.
+    if opts.show_highlights && !snapshot.completed_qwirkles.is_empty() {
+        draw_qwirkle_rails_pixmap(&mut pixmap, &snapshot.completed_qwirkles, &vp, pal);
+    }
+
+    // Mithril cyan propagation cursor frames.
+    if opts.show_highlights && !snapshot.propagated.is_empty() {
+        let prop_paint = fill_paint(pal.propagated, 1.0);
+        let ink_paint = fill_paint(pal.ink, 1.0);
+        let sw = (cs * 0.065).clamp(1.6, 3.0);
+        for &coord in &snapshot.propagated {
+            if !vp.contains(coord) {
+                continue;
+            }
+            draw_cursor_pixmap(
+                &mut pixmap,
+                coord,
+                &vp,
+                cs,
+                &prop_paint,
+                &ink_paint,
+                sw,
+                cs * 0.04,
+            );
+        }
+    }
+
+    // Ring-Gold primary RPG cursor frames.
     if opts.show_highlights {
         let hi_paint = fill_paint(pal.highlight, 1.0);
-        let stroke = Stroke {
-            width: (cs * 0.065).max(1.5),
-            ..Stroke::default()
-        };
+        let ink_paint = fill_paint(pal.ink, 1.0);
+        let sw = (cs * 0.08).clamp(2.0, 4.0);
         for &coord in &snapshot.highlighted {
             if !vp.contains(coord) {
                 continue;
             }
-            let (ox, oy) = vp.cell_origin(coord);
-            let pad = cs * 0.04;
-            let size = cs - pad * 2.0;
-            if let Some(path) = rounded_rect_path(ox + pad, oy + pad, size, size, cs * 0.16) {
-                pixmap.stroke_path(&path, &hi_paint, &stroke, id, None);
-            }
+            draw_cursor_pixmap(
+                &mut pixmap,
+                coord,
+                &vp,
+                cs,
+                &hi_paint,
+                &ink_paint,
+                sw,
+                cs * 0.025,
+            );
         }
     }
 
@@ -198,29 +272,45 @@ fn draw_tile_pixmap(
     pt: &PlacedTile,
     vp: &Viewport,
     pal: Palette,
-    color_mode: RenderColorMode,
-    show_age_border: bool,
+    opts: &RenderOptions,
     max_step: f32,
 ) {
-    let cs = vp.cell_size as f32;
+    let cs = vp.cell_size;
     let (ox, oy) = vp.cell_origin(pt.coord);
-    let pad = if vp.cell_size < 12 {
-        cs * 0.04
-    } else {
-        cs * 0.07
-    };
-    let size = cs - pad * 2.0;
-    let rx = cs * 0.14;
+    let pad = if cs < 12.0 { cs * 0.03 } else { cs * 0.08 };
+    let size = (cs - pad * 2.0).max(1.0);
+    let rx = if cs < 12.0 { 0.0 } else { cs * 0.04 };
     let id = Transform::identity();
-    let (tile_fill, shape_fill) = pal.resolve_tile_colors(
-        color_mode,
+    let (tile_fill, shape_fill, shape_alpha) = pal.resolve_tile_colors(
+        opts.color_mode,
         pt.tile.color(),
         pt.step_index,
         pt.player_id,
         max_step,
     );
 
-    if let Some(path) = rounded_rect_path(ox + pad, oy + pad, size, size, rx) {
+    // Hard 100%-opaque neobrutalist offset drop shadow.
+    if cs >= 14.0 {
+        let sh = (cs * 0.08).clamp(2.0, 5.0);
+        if let Some(shadow_path) = sharp_rect_path(ox + pad + sh, oy + pad + sh, size, size, rx) {
+            pixmap.fill_path(
+                &shadow_path,
+                &fill_paint(pal.shadow, 1.0),
+                FillRule::Winding,
+                id,
+                None,
+            );
+        }
+    }
+
+    let border_w = if cs < 12.0 {
+        0.6
+    } else if opts.show_age_border {
+        (cs * 0.075).clamp(1.8, 3.6)
+    } else {
+        (cs * 0.06).clamp(1.5, 3.0)
+    };
+    if let Some(path) = sharp_rect_path(ox + pad, oy + pad, size, size, rx) {
         pixmap.fill_path(
             &path,
             &fill_paint(tile_fill, 1.0),
@@ -228,29 +318,135 @@ fn draw_tile_pixmap(
             id,
             None,
         );
-        let border = if show_age_border {
+        let border = if opts.show_age_border {
             pal.age_early
                 .lerp(pal.age_late, pt.step_index as f32 / max_step)
-        } else if color_mode == RenderColorMode::Qwirkle {
-            pal.tile_border
         } else {
-            tile_fill.lerp(pal.background, 0.35)
+            pal.ink
         };
         let stroke = Stroke {
-            width: if vp.cell_size < 12 {
-                0.5
-            } else if show_age_border {
-                (cs * 0.06).max(1.5)
-            } else {
-                (cs * 0.03).max(1.0)
-            },
+            width: border_w,
             ..Stroke::default()
         };
         pixmap.stroke_path(&path, &fill_paint(border, 1.0), &stroke, id, None);
     }
 
-    let paint = fill_paint(shape_fill, 1.0);
+    // Chiseled top + left stone bevel inside border.
+    if cs >= 14.0 {
+        let bevel = if opts.color_mode == RenderColorMode::Qwirkle {
+            pal.tile_bevel
+        } else {
+            tile_fill.lerp(Rgb::new(244, 239, 226), 0.28)
+        };
+        let inset = (border_w * 0.85).max(1.5);
+        let mut pb = PathBuilder::new();
+        pb.move_to(ox + pad + inset, oy + pad + size - inset);
+        pb.line_to(ox + pad + inset, oy + pad + inset);
+        pb.line_to(ox + pad + size - inset, oy + pad + inset);
+        if let Some(bevel_path) = pb.finish() {
+            let stroke = Stroke {
+                width: (cs * 0.032).clamp(1.0, 2.0),
+                line_cap: LineCap::Square,
+                ..Stroke::default()
+            };
+            pixmap.stroke_path(&bevel_path, &fill_paint(bevel, 1.0), &stroke, id, None);
+        }
+    }
+
+    // Hard dark runic relief behind shape in Qwirkle mode.
+    if opts.color_mode == RenderColorMode::Qwirkle && cs >= 18.0 {
+        let relief = (cs * 0.03).clamp(1.2, 2.2);
+        let relief_paint = fill_paint(pal.ink, 0.85);
+        draw_shape_pixmap(
+            pixmap,
+            pt.tile.shape(),
+            ox + pad + relief,
+            oy + pad + relief,
+            size,
+            &relief_paint,
+        );
+    }
+
+    let paint = fill_paint(shape_fill, shape_alpha);
     draw_shape_pixmap(pixmap, pt.tile.shape(), ox + pad, oy + pad, size, &paint);
+}
+
+fn draw_qwirkle_rails_pixmap(
+    pixmap: &mut Pixmap,
+    lines: &[Vec<Coord>],
+    vp: &Viewport,
+    pal: Palette,
+) {
+    let cs = vp.cell_size;
+    let pad = cs * 0.02;
+    let id = Transform::identity();
+    let ink_paint = fill_paint(pal.ink, 1.0);
+    let outer_paint = fill_paint(pal.qwirkle_rail, 1.0);
+    let inner_paint = fill_paint(pal.qwirkle_rail_inner, 1.0);
+    let ink_stroke = Stroke {
+        width: (cs * 0.16).max(4.0),
+        ..Stroke::default()
+    };
+    let outer_stroke = Stroke {
+        width: (cs * 0.10).max(2.6),
+        ..Stroke::default()
+    };
+    let inner_stroke = Stroke {
+        width: (cs * 0.04).max(1.1),
+        ..Stroke::default()
+    };
+
+    for line in lines {
+        let Some(&first) = line.first() else {
+            continue;
+        };
+        let mut min_x = first.x;
+        let mut max_x = first.x;
+        let mut min_y = first.y;
+        let mut max_y = first.y;
+        for &c in line {
+            min_x = min_x.min(c.x);
+            max_x = max_x.max(c.x);
+            min_y = min_y.min(c.y);
+            max_y = max_y.max(c.y);
+        }
+        let (ox, oy) = vp.cell_origin(Coord::new(min_x, min_y));
+        let w = (max_x - min_x + 1) as f32 * cs - pad * 2.0;
+        let h = (max_y - min_y + 1) as f32 * cs - pad * 2.0;
+        if let Some(path) = sharp_rect_path(ox + pad, oy + pad, w, h, 0.0) {
+            pixmap.stroke_path(&path, &ink_paint, &ink_stroke, id, None);
+            pixmap.stroke_path(&path, &outer_paint, &outer_stroke, id, None);
+            pixmap.stroke_path(&path, &inner_paint, &inner_stroke, id, None);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_cursor_pixmap(
+    pixmap: &mut Pixmap,
+    coord: Coord,
+    vp: &Viewport,
+    cs: f32,
+    paint: &Paint<'_>,
+    ink_paint: &Paint<'_>,
+    stroke_w: f32,
+    pad: f32,
+) {
+    let (ox, oy) = vp.cell_origin(coord);
+    let size = (cs - pad * 2.0).max(1.0);
+    if let Some(path) = sharp_rect_path(ox + pad, oy + pad, size, size, 0.0) {
+        let ink_stroke = Stroke {
+            width: stroke_w + 2.0,
+            ..Stroke::default()
+        };
+        let color_stroke = Stroke {
+            width: stroke_w,
+            ..Stroke::default()
+        };
+        let id = Transform::identity();
+        pixmap.stroke_path(&path, ink_paint, &ink_stroke, id, None);
+        pixmap.stroke_path(&path, paint, &color_stroke, id, None);
+    }
 }
 
 fn draw_shape_pixmap(

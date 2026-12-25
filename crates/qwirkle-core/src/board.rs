@@ -78,6 +78,15 @@ pub struct PlacementScore {
     pub five_lines_created: u8,
 }
 
+/// Complete line coordinates and score produced by a Qwirkle placement (for Motion Canvas animations).
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ScoredLine {
+    pub coords: Vec<Coord>,
+    pub axis: Axis,
+    pub points: u32,
+    pub is_qwirkle: bool,
+}
+
 /// Sparse unbounded Qwirkle board with incremental anchors and cross-check bitmasks.
 #[derive(Clone, Debug, Default)]
 pub struct Board {
@@ -324,6 +333,71 @@ impl Board {
         }
 
         Ok(score)
+    }
+
+    /// Collects exact sorted coordinates of every line scored by `placements`.
+    /// Must be called immediately after [`Board::apply_move`].
+    pub fn collect_scored_lines(
+        &self,
+        placements: &[(Coord, Tile)],
+        was_empty: bool,
+    ) -> Vec<ScoredLine> {
+        if placements.is_empty() {
+            return Vec::new();
+        }
+        let first = placements[0].0;
+        let axis = if placements.iter().all(|&(c, _)| c.y == first.y) {
+            Axis::Horizontal
+        } else {
+            Axis::Vertical
+        };
+
+        let mut lines = Vec::new();
+        let main_coords = self.collect_maximal_run(first, axis);
+        if was_empty || main_coords.len() >= 2 {
+            let is_qwirkle = main_coords.len() == 6;
+            let points = main_coords.len() as u32 + if is_qwirkle { 6 } else { 0 };
+            lines.push(ScoredLine {
+                coords: main_coords,
+                axis,
+                points,
+                is_qwirkle,
+            });
+        }
+
+        if !was_empty {
+            let perp = axis.perpendicular();
+            for &(coord, _) in placements {
+                let cross_coords = self.collect_maximal_run(coord, perp);
+                if cross_coords.len() >= 2 {
+                    let is_qwirkle = cross_coords.len() == 6;
+                    let points = cross_coords.len() as u32 + if is_qwirkle { 6 } else { 0 };
+                    lines.push(ScoredLine {
+                        coords: cross_coords,
+                        axis: perp,
+                        points,
+                        is_qwirkle,
+                    });
+                }
+            }
+        }
+        lines
+    }
+
+    fn collect_maximal_run(&self, origin: Coord, axis: Axis) -> Vec<Coord> {
+        let mut lo = 0i32;
+        while self.tiles.contains_key(&origin.offset(axis, lo - 1)) {
+            lo -= 1;
+        }
+        let mut hi = 0i32;
+        while self.tiles.contains_key(&origin.offset(axis, hi + 1)) {
+            hi += 1;
+        }
+        let mut coords = Vec::with_capacity((hi - lo + 1) as usize);
+        for d in lo..=hi {
+            coords.push(origin.offset(axis, d));
+        }
+        coords
     }
 
     /// Validates every maximal horizontal and vertical run on the board.

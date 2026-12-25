@@ -52,6 +52,7 @@ pub struct QwirkleSim {
     finished: bool,
     status: RunStatus,
     last_highlighted: Vec<Coord>,
+    last_completed_qwirkles: Vec<Vec<Coord>>,
     end_bonus_awarded: bool,
 }
 
@@ -84,6 +85,7 @@ impl QwirkleSim {
             finished: false,
             status: RunStatus::Completed,
             last_highlighted: Vec::new(),
+            last_completed_qwirkles: Vec::new(),
             end_bonus_awarded: false,
         }
     }
@@ -147,17 +149,24 @@ impl QwirkleSim {
             &solver_cfg,
         );
 
-        let (action, score_gained, qwirkles_scored) = match choice {
+        let (action, score_gained, qwirkles_scored, scored_lines) = match choice {
             MoveChoice::Place {
                 placements,
                 axis,
                 score,
             } => {
+                let was_empty = self.board.is_empty();
                 let applied = self
                     .board
                     .apply_move(&placements)
                     .expect("solver must only emit legal moves");
                 debug_assert_eq!(applied, score);
+                let scored_lines = self.board.collect_scored_lines(&placements, was_empty);
+                self.last_completed_qwirkles = scored_lines
+                    .iter()
+                    .filter(|l| l.is_qwirkle)
+                    .map(|l| l.coords.clone())
+                    .collect();
 
                 let mut placed_records = Vec::with_capacity(placements.len());
                 self.last_highlighted.clear();
@@ -198,26 +207,29 @@ impl QwirkleSim {
                     },
                     total_points,
                     score.qwirkles,
+                    scored_lines,
                 )
             }
             MoveChoice::Swap { indices } => {
                 self.last_highlighted.clear();
+                self.last_completed_qwirkles.clear();
                 let count = self.bag.swap(&mut self.hands[player_id], &indices);
                 if count == 0 {
                     self.consecutive_passes += 1;
                     self.consecutive_non_place += 1;
-                    (TurnAction::Pass, 0, 0)
+                    (TurnAction::Pass, 0, 0, Vec::new())
                 } else {
                     self.consecutive_passes = 0;
                     self.consecutive_non_place += 1;
-                    (TurnAction::Swap { count }, 0, 0)
+                    (TurnAction::Swap { count }, 0, 0, Vec::new())
                 }
             }
             MoveChoice::Pass => {
                 self.last_highlighted.clear();
+                self.last_completed_qwirkles.clear();
                 self.consecutive_passes += 1;
                 self.consecutive_non_place += 1;
-                (TurnAction::Pass, 0, 0)
+                (TurnAction::Pass, 0, 0, Vec::new())
             }
         };
 
@@ -243,6 +255,7 @@ impl QwirkleSim {
             action,
             score_gained,
             qwirkles_scored,
+            scored_lines,
             player_scores: self.scores.clone(),
             bag_remaining: self.bag.remaining(),
             anchor_count: self.board.anchors().len(),
@@ -261,6 +274,8 @@ impl QwirkleSim {
             tiles,
             anchors,
             highlighted: self.last_highlighted.clone(),
+            propagated: Vec::new(),
+            completed_qwirkles: self.last_completed_qwirkles.clone(),
             cell_domains: None,
             metrics: self.board.structural_metrics(),
         }
