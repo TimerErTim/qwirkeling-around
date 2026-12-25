@@ -1,0 +1,49 @@
+name: Main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: pr/base
+    permissions:
+      contents: read
+      pages: read
+    uses: ./.github/workflows/ci.yml
+
+  pages:
+    name: deploy/pages
+    needs: [ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download the static export
+        uses: actions/download-artifact@v8
+        with:
+          name: pages-export
+          path: web
+
+      - name: Upload the export
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

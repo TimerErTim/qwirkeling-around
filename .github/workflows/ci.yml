@@ -1,32 +1,38 @@
 name: CI
 
 on:
-  push:
-    branches: ["main"]
   pull_request:
+    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
+  pages: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  check:
+  base:
+    name: pr/base
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@nightly
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up tooling
+        uses: ./.github/actions/setup
+
+      - name: Run the full gate
+        run: mise run ci
+
+      - name: Upload the static export
+        uses: actions/upload-artifact@v7
         with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Clippy
-        run: cargo clippy --release --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --release --workspace
-      - name: Check qwirkle-core without default features
-        run: cargo check -p qwirkle-core --no-default-features
-      - name: Check qwirkle-render without default features
-        run: cargo check -p qwirkle-render --no-default-features
-      - name: Build qwirkle-wasm
-        run: cargo build --release --target wasm32-unknown-unknown -p qwirkle-wasm
+          name: pages-export
+          path: web
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1

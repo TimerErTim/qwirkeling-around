@@ -1,0 +1,17 @@
+name: Setup
+description: Install every tool through mise and cache Rust artefacts.
+
+runs:
+  using: composite
+  steps:
+    - name: Install mise
+      uses: jdx/mise-action@v5
+      with:
+        install: true
+        cache: true
+
+    - name: Cache Rust build artefacts
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ci
+        cache-on-failure: true

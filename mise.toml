@@ -1,25 +1,81 @@
+[settings]
+experimental = true
+idiomatic_version_file_enable_tools = ["rust"]
+
+[vars]
+REPO_ROOT = "{{ config_root }}"
+
 [tools]
-rust = "nightly"
+node = "lts"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.131"
 
 [env]
 RUST_LOG = "info"
 
-[tasks.build]
+[tasks."fmt:rust"]
+description = "Format all Rust crates"
+dir = "{{ config_root }}"
+usage = """
+flag "--check" env="QWIRKLE_FMT_CHECK" help="Only check formatting without rewriting files"
+"""
+run = 'cargo fmt --all{% if usage.check %} --check{% endif %}'
+
+[tasks."check:format"]
+description = "Check formatting of all Rust crates"
+dir = "{{ config_root }}"
+depends = ["QWIRKLE_FMT_CHECK=true fmt:rust"]
+
+[tasks."clippy:rust"]
+description = "Run Clippy lints across all targets in release mode"
+dir = "{{ config_root }}"
+raw_args = true
+run = "cargo clippy --release --workspace --all-targets -- -D warnings"
+
+[tasks."check:features"]
+description = "Verify crates compile with --no-default-features"
+dir = "{{ config_root }}"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+cargo check -p qwirkle-core --no-default-features
+cargo check -p qwirkle-render --no-default-features
+"""
+
+[tasks."check:web"]
+description = "Syntax-check web ES modules"
+dir = "{{ config_root }}"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+node --check web/palette.js
+node --check web/render.js
+node --check web/trace.js
+node --check web/app.js
+"""
+
+[tasks."check:wasm-bindgen"]
+description = "Verify wasm-bindgen CLI matches Cargo.lock"
+dir = "{{ config_root }}"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+expected=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+actual=$(wasm-bindgen --version | awk '{print $2}')
+if [ "$actual" != "$expected" ]; then
+  echo "wasm-bindgen version mismatch: expected $expected (from Cargo.lock), got $actual" >&2
+  exit 1
+fi
+echo "wasm-bindgen $actual matches Cargo.lock"
+"""
+
+[tasks.check]
+description = "Run all format, lint, feature, web, and wasm-bindgen checks"
+depends = ["check:format", "clippy:rust", "check:features", "check:web", "check:wasm-bindgen"]
+
+[tasks."build:workspace"]
 description = "Build workspace in release mode"
 dir = "{{ config_root }}"
 run = "cargo build --release --workspace"
-
-[tasks.sim]
-description = "Run a deterministic Qwirkle simulation"
-dir = "{{ config_root }}"
-raw_args = true
-run = 'cargo run --release -p qwirkle-cli -- sim --players 4 --seed 42 --total-stones 108 --out-json out/sim.json --out-png out/sim.png --out-svg out/sim.svg "$@"'
-
-[tasks.wfc]
-description = "Run a Wave Function Collapse (WFC) Qwirkle generator"
-dir = "{{ config_root }}"
-raw_args = true
-run = 'cargo run --release -p qwirkle-cli -- wfc --width 16 --height 16 --seed 42 --out-json out/wfc.json --out-png out/wfc.png --out-svg out/wfc.svg "$@"'
 
 [tasks."web:build"]
 description = "Compile qwirkle-wasm for wasm32-unknown-unknown and generate web/pkg"
@@ -32,10 +88,35 @@ wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/releas
 ls -lh web/pkg/
 """
 
+[tasks.build]
+description = "Build workspace and WASM web bundle"
+depends = ["build:workspace", "web:build"]
+
+[tasks.test]
+description = "Run workspace tests in release mode"
+dir = "{{ config_root }}"
+run = "cargo test --release --workspace"
+
+[tasks.ci]
+description = "Full gate: check, build, test"
+depends = ["check", "build", "test"]
+
 [tasks."web:serve"]
 description = "Serve the interactive WASM blog viewer on http://localhost:8080"
 dir = "{{ config_root }}"
 run = "python3 -m http.server 8080 -d web"
+
+[tasks.sim]
+description = "Run a deterministic Qwirkle simulation"
+dir = "{{ config_root }}"
+raw_args = true
+run = 'cargo run --release -p qwirkle-cli -- sim --players 4 --seed 42 --total-stones 108 --out-json out/sim.json --out-png out/sim.png --out-svg out/sim.svg "$@"'
+
+[tasks.wfc]
+description = "Run a Wave Function Collapse (WFC) Qwirkle generator"
+dir = "{{ config_root }}"
+raw_args = true
+run = 'cargo run --release -p qwirkle-cli -- wfc --width 16 --height 16 --seed 42 --out-json out/wfc.json --out-png out/wfc.png --out-svg out/wfc.svg "$@"'
 
 [tasks.stresstest]
 description = "Run high-step Qwirkle & WFC stress tests with charts, comparison sheets, and multi-mode renders"
@@ -118,24 +199,7 @@ ffmpeg -y -framerate 30 -i out/video/wipe_frames/frame_%05d.png \
   -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -pix_fmt yuv420p out/video/demo_wipe.mp4
 """
 
-[tasks.test]
-description = "Run workspace tests in release mode"
-dir = "{{ config_root }}"
-run = "cargo test --release --workspace"
-
 [tasks.bench]
 description = "Run workspace benchmarks"
 dir = "{{ config_root }}"
 run = "cargo bench --workspace"
-
-[tasks."fmt:rust"]
-description = "Format all Rust crates"
-dir = "{{ config_root }}"
-raw_args = true
-run = "cargo fmt --all"
-
-[tasks."clippy:rust"]
-description = "Run Clippy lints across all targets in release mode"
-dir = "{{ config_root }}"
-raw_args = true
-run = "cargo clippy --release --workspace --all-targets -- -D warnings"
