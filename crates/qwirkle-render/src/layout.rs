@@ -78,6 +78,77 @@ impl PipMetrics {
     }
 }
 
+/// Positioned symbol slot inside a constrained WFC superposition cell.
+#[derive(Copy, Clone, Debug)]
+pub struct ConstrainedSlot {
+    pub x: f32,
+    pub y: f32,
+    pub box_size: f32,
+    pub step: f32,
+}
+
+/// Adaptive packed grid layout for legal Qwirkle shape symbols inside a constrained WFC cell.
+#[derive(Copy, Clone, Debug)]
+pub struct ConstrainedGridLayout {
+    cs: f32,
+    count: usize,
+    cols: usize,
+    rows: usize,
+    pub step: f32,
+    box_size: f32,
+}
+
+impl ConstrainedGridLayout {
+    pub fn for_cell(cs: f32, count: usize) -> Self {
+        let count = count.max(1);
+        let inset = cs * 0.11;
+        let span = (cs - inset * 2.0).max(1.0);
+        let cols = (count as f32).sqrt().ceil().max(1.0) as usize;
+        let rows = count.div_ceil(cols).max(1);
+        let step = span / (cols.max(rows) as f32);
+        let box_size = (step * 1.16).min(cs * 0.68);
+        Self {
+            cs,
+            count,
+            cols,
+            rows,
+            step,
+            box_size,
+        }
+    }
+
+    fn center_of(&self, ox: f32, oy: f32, index: usize) -> (f32, f32) {
+        let row = index / self.cols;
+        let col = index % self.cols;
+        let row_len = if row + 1 == self.rows {
+            self.count - row * self.cols
+        } else {
+            self.cols
+        };
+        let row_w = row_len as f32 * self.step;
+        let grid_h = self.rows as f32 * self.step;
+        let cx = ox + self.cs * 0.5 - row_w * 0.5 + (col as f32 + 0.5) * self.step;
+        let cy = oy + self.cs * 0.5 - grid_h * 0.5 + (row as f32 + 0.5) * self.step;
+        (cx, cy)
+    }
+
+    pub fn slot(&self, ox: f32, oy: f32, index: usize) -> ConstrainedSlot {
+        let (cx, cy) = self.center_of(ox, oy, index);
+        ConstrainedSlot {
+            x: cx - self.box_size * 0.5,
+            y: cy - self.box_size * 0.5,
+            box_size: self.box_size,
+            step: self.step,
+        }
+    }
+
+    pub fn pip_rect(&self, ox: f32, oy: f32, index: usize) -> (f32, f32, f32) {
+        let (cx, cy) = self.center_of(ox, oy, index);
+        let pip = (self.step * 0.72).max(1.0);
+        (cx - pip * 0.5, cy - pip * 0.5, pip)
+    }
+}
+
 /// Bounding pixel rect `(x, y, width, height)` enclosing a completed Qwirkle line.
 pub fn line_capsule_rect(line: &[Coord], vp: &Viewport) -> Option<(f32, f32, f32, f32)> {
     let &first = line.first()?;

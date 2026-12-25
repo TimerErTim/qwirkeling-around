@@ -8,7 +8,9 @@ use qwirkle_core::{BoardSnapshot, Coord, PlacedTile, Shape, TileMask, ensure_par
 
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
-use crate::layout::{PipMetrics, TileMetrics, highlight_color, line_capsule_rect};
+use crate::layout::{
+    ConstrainedGridLayout, PipMetrics, TileMetrics, highlight_color, line_capsule_rect,
+};
 use crate::options::{RenderOptions, Viewport};
 use crate::palette::{Palette, RenderColorMode, Rgb};
 
@@ -132,20 +134,36 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
                 bg.to_hex()
             );
             let mask = TileMask(dom.mask);
-            let pips = PipMetrics::for_cell_size(cs);
-            let pip = pips.pip;
-            let op = if pip_alpha < 0.99 {
-                format!(r#" opacity="{pip_alpha:.2}""#)
+            if constrained && dom.tile_candidates > 0 {
+                let grid = ConstrainedGridLayout::for_cell(cs, dom.tile_candidates as usize);
+                for (i, tile) in mask.iter_tiles().enumerate() {
+                    let slot = grid.slot(ox, oy, i);
+                    write_shape_svg(
+                        &mut out,
+                        tile.shape(),
+                        slot.x,
+                        slot.y,
+                        slot.box_size,
+                        &pal.tile_color(tile.color()).to_hex(),
+                        1.0,
+                    );
+                }
             } else {
-                String::new()
-            };
-            for tile in mask.iter_tiles() {
-                let (px, py) = pips.pip_pos(ox, oy, tile.color_u8(), tile.shape_u8());
-                let _ = writeln!(
-                    out,
-                    r#"<rect x="{px:.2}" y="{py:.2}" width="{pip:.2}" height="{pip:.2}" fill="{}"{op}/>"#,
-                    pal.tile_color(tile.color()).to_hex()
-                );
+                let pips = PipMetrics::for_cell_size(cs);
+                let pip = pips.pip;
+                let op = if pip_alpha < 0.99 {
+                    format!(r#" opacity="{pip_alpha:.2}""#)
+                } else {
+                    String::new()
+                };
+                for tile in mask.iter_tiles() {
+                    let (px, py) = pips.pip_pos(ox, oy, tile.color_u8(), tile.shape_u8());
+                    let _ = writeln!(
+                        out,
+                        r#"<rect x="{px:.2}" y="{py:.2}" width="{pip:.2}" height="{pip:.2}" fill="{}"{op}/>"#,
+                        pal.tile_color(tile.color()).to_hex()
+                    );
+                }
             }
         }
     }

@@ -9,7 +9,9 @@ use tiny_skia::{
 
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
-use crate::layout::{PipMetrics, TileMetrics, highlight_color, line_capsule_rect};
+use crate::layout::{
+    ConstrainedGridLayout, PipMetrics, TileMetrics, highlight_color, line_capsule_rect,
+};
 use crate::options::{RenderOptions, Viewport};
 use crate::palette::{Palette, RenderColorMode, Rgb};
 
@@ -184,17 +186,46 @@ pub fn render_png_pixmap(
                 pixmap.stroke_path(&path, &ink_paint, &thin_stroke, id, None);
             }
             let mask = TileMask(dom.mask);
-            let pips = PipMetrics::for_cell_size(cs);
-            let pip = pips.pip;
-            for tile in mask.iter_tiles() {
-                let (px, py) = pips.pip_pos(ox, oy, tile.color_u8(), tile.shape_u8());
-                if let Some(rect) = Rect::from_xywh(px, py, pip, pip) {
-                    pixmap.fill_rect(
-                        rect,
-                        &fill_paint(pal.tile_color(tile.color()), pip_alpha),
-                        id,
-                        None,
-                    );
+            if constrained && dom.tile_candidates > 0 {
+                let grid = ConstrainedGridLayout::for_cell(cs, dom.tile_candidates as usize);
+                if grid.step >= 4.0 {
+                    for (i, tile) in mask.iter_tiles().enumerate() {
+                        let slot = grid.slot(ox, oy, i);
+                        draw_shape_pixmap(
+                            &mut pixmap,
+                            tile.shape(),
+                            slot.x,
+                            slot.y,
+                            slot.box_size,
+                            &fill_paint(pal.tile_color(tile.color()), 1.0),
+                        );
+                    }
+                } else {
+                    for (i, tile) in mask.iter_tiles().enumerate() {
+                        let (px, py, pip) = grid.pip_rect(ox, oy, i);
+                        if let Some(rect) = Rect::from_xywh(px, py, pip, pip) {
+                            pixmap.fill_rect(
+                                rect,
+                                &fill_paint(pal.tile_color(tile.color()), 1.0),
+                                id,
+                                None,
+                            );
+                        }
+                    }
+                }
+            } else {
+                let pips = PipMetrics::for_cell_size(cs);
+                let pip = pips.pip;
+                for tile in mask.iter_tiles() {
+                    let (px, py) = pips.pip_pos(ox, oy, tile.color_u8(), tile.shape_u8());
+                    if let Some(rect) = Rect::from_xywh(px, py, pip, pip) {
+                        pixmap.fill_rect(
+                            rect,
+                            &fill_paint(pal.tile_color(tile.color()), pip_alpha),
+                            id,
+                            None,
+                        );
+                    }
                 }
             }
         }

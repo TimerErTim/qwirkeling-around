@@ -273,3 +273,60 @@ fn renders_all_color_modes_wipe_compare_and_chart() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn constrained_wfc_domain_renders_shape_symbols() {
+    let mut mask = TileMask::EMPTY_ONLY;
+    mask.insert_tile(Tile::new(Color::Red, Shape::Circle));
+    mask.insert_tile(Tile::new(Color::Blue, Shape::Diamond));
+    mask.insert_tile(Tile::new(Color::Green, Shape::Clover));
+
+    let snap = BoardSnapshot {
+        step_index: 1,
+        bounds: Some(Bounds {
+            min_x: 0,
+            max_x: 1,
+            min_y: 0,
+            max_y: 0,
+        }),
+        tiles: Vec::new(),
+        anchors: Vec::new(),
+        highlighted: Vec::new(),
+        highlight_kind: Default::default(),
+        propagated: Vec::new(),
+        completed_qwirkles: Vec::new(),
+        cell_domains: Some(vec![
+            CellDomainView {
+                coord: Coord::new(0, 0),
+                mask: mask.0,
+                tile_candidates: 3,
+                allows_empty: true,
+                collapsed: false,
+            },
+            CellDomainView {
+                coord: Coord::new(1, 0),
+                mask: TileMask::ALL_STATES.0,
+                tile_candidates: 36,
+                allows_empty: true,
+                collapsed: false,
+            },
+        ]),
+        metrics: Default::default(),
+    };
+
+    let opts = RenderOptions {
+        cell_size: 64,
+        show_wfc_domains: true,
+        ..RenderOptions::default()
+    };
+    let svg = render_svg(&snap, &opts);
+    // Constrained cell renders vector glyphs (circle/clover circles + diamond polygon).
+    assert!(svg.contains("<circle"));
+    assert!(svg.contains("<polygon"));
+    // Unconstrained cell still renders dimmed 6x6 pips.
+    assert!(svg.contains("opacity=\"0.42\""));
+
+    let pix = render_png_pixmap(&snap, &opts).unwrap();
+    let png = pix.encode_png().unwrap();
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+}

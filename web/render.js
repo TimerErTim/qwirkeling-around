@@ -1,4 +1,4 @@
-import { COLORS_DARK, THEMES, tileColors } from "./palette.js";
+import { COLORS_DARK, SHAPE_NAMES, THEMES, tileColors } from "./palette.js";
 
 export function activeOverlays(state) {
   if (state.mode === "wfc") {
@@ -211,22 +211,55 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
       ctx.lineWidth = 1.5;
       ctx.strokeRect(ox + 1.5, oy + 1.5, cs - 3, cs - 3);
 
-      const inset = cs * 0.14;
-      const step = (cs - inset * 2) / 6;
-      const pip = Math.max(1.2, step * 0.68);
-      const po = (step - pip) * 0.5;
       const mask = parseMask(dom.mask);
-      ctx.save();
-      ctx.globalAlpha = constrained ? 1.0 : 0.42;
-      for (let i = 0; i < 36; i++) {
-        if ((mask & (1n << BigInt(i))) !== 0n) {
-          const c = Math.floor(i / 6);
-          const s = i % 6;
-          ctx.fillStyle = COLORS_DARK[c];
-          ctx.fillRect(ox + inset + s * step + po, oy + inset + c * step + po, pip, pip);
+      if (constrained && dom.tile_candidates > 0) {
+        const items = [];
+        for (let i = 0; i < 36; i++) {
+          if ((mask & (1n << BigInt(i))) !== 0n) items.push(i);
         }
+        const count = Math.max(1, items.length);
+        const inset = cs * 0.11;
+        const span = Math.max(1, cs - inset * 2);
+        const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
+        const rows = Math.max(1, Math.ceil(count / cols));
+        const step = span / Math.max(cols, rows);
+        const symBox = Math.min(step * 1.16, cs * 0.68);
+        const gridH = rows * step;
+        for (let idx = 0; idx < items.length; idx++) {
+          const ti = items[idx];
+          const c = Math.floor(ti / 6);
+          const s = ti % 6;
+          const row = Math.floor(idx / cols);
+          const col = idx % cols;
+          const rowLen = row + 1 === rows ? count - row * cols : cols;
+          const rowW = rowLen * step;
+          const cx = ox + cs * 0.5 - rowW * 0.5 + (col + 0.5) * step;
+          const cy = oy + cs * 0.5 - gridH * 0.5 + (row + 0.5) * step;
+          if (step >= 4.0) {
+            drawShape(ctx, SHAPE_NAMES[s], cx - symBox * 0.5, cy - symBox * 0.5, symBox, COLORS_DARK[c], 1.0);
+          } else {
+            const pip = Math.max(1, step * 0.72);
+            ctx.fillStyle = COLORS_DARK[c];
+            ctx.fillRect(cx - pip * 0.5, cy - pip * 0.5, pip, pip);
+          }
+        }
+      } else {
+        const inset = cs * 0.14;
+        const step = (cs - inset * 2) / 6;
+        const pip = Math.max(1.2, step * 0.68);
+        const po = (step - pip) * 0.5;
+        ctx.save();
+        ctx.globalAlpha = 0.42;
+        for (let i = 0; i < 36; i++) {
+          if ((mask & (1n << BigInt(i))) !== 0n) {
+            const c = Math.floor(i / 6);
+            const s = i % 6;
+            ctx.fillStyle = COLORS_DARK[c];
+            ctx.fillRect(ox + inset + s * step + po, oy + inset + c * step + po, pip, pip);
+          }
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
 

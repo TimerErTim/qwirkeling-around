@@ -1,5 +1,5 @@
 import init, { WasmEngine, render_snapshot_svg } from "./pkg/qwirkle_wasm.js";
-import { COLORS_DARK, THEMES } from "./palette.js";
+import { COLORS_DARK, SHAPE_NAMES, THEMES, shapeSvgMarkup } from "./palette.js";
 import {
   activeOverlays,
   computeTargetCamera,
@@ -45,6 +45,7 @@ const state = {
   wiping: false,
   dragStart: { x: 0, y: 0, cx: 0, cy: 0 },
   hoverCell: null,
+  lastInspectorKey: "",
   curSnap: null,
   prevTileKeys: new Set(),
   tileBirth: new Map(),
@@ -244,6 +245,7 @@ function loadCursor(idx) {
   }
   state.prevTileKeys = nextKeys;
   state.curSnap = snap;
+  state.lastInspectorKey = "";
   if (activeOverlays(state).autoFit && !state.dragging) {
     computeTargetCamera(state, wrap, snap);
   }
@@ -318,12 +320,17 @@ function updateTelemetry() {
 function updateInspector() {
   const card = $("inspector-card");
   if (!state.hoverCell || !state.curSnap) {
+    state.lastInspectorKey = "";
     card.classList.add("hidden");
     return;
   }
   const { x, y } = state.hoverCell;
+  const key = `${state.mode}:${state.cursor}:${x}:${y}:${state.theme}`;
+  if (key === state.lastInspectorKey) return;
+
   const tile = state.curSnap.tiles.find((t) => t.coord.x === x && t.coord.y === y);
   if (tile) {
+    state.lastInspectorKey = key;
     card.classList.remove("hidden");
     const playerLine = tile.player_id == null ? "WFC CELL" : `PLAYER #${tile.player_id + 1}`;
     card.innerHTML =
@@ -336,6 +343,7 @@ function updateInspector() {
   }
   const dom = state.curSnap.cell_domains?.find((d) => d.coord.x === x && d.coord.y === y);
   if (dom && dom.collapsed && dom.tile_candidates === 0) {
+    state.lastInspectorKey = key;
     card.classList.remove("hidden");
     card.innerHTML =
       `<div class="ins-title">(${x}, ${y}) // SEALED EMPTY</div>` +
@@ -344,14 +352,17 @@ function updateInspector() {
     return;
   }
   if (dom && !dom.collapsed) {
+    state.lastInspectorKey = key;
     let mask = 0n;
     try { mask = BigInt(dom.mask ?? 0); } catch { mask = 0n; }
     card.classList.remove("hidden");
     let cells = "";
     for (let i = 0; i < 36; i++) {
+      const c = Math.floor(i / 6);
+      const s = i % 6;
       const on = (mask & (1n << BigInt(i))) !== 0n;
-      const col = on ? COLORS_DARK[Math.floor(i / 6)] : "transparent";
-      cells += `<div style="background:${col};opacity:${on ? 1 : 0.18}"></div>`;
+      const glyph = shapeSvgMarkup(SHAPE_NAMES[s], on ? COLORS_DARK[c] : "currentColor");
+      cells += `<div class="dom-cell ${on ? "on" : "off"}">${glyph}</div>`;
     }
     card.innerHTML =
       `<div class="ins-title">(${x}, ${y}) // SUPERPOSITION</div>` +
@@ -360,6 +371,7 @@ function updateInspector() {
       `<div class="domain-mini">${cells}</div>`;
     return;
   }
+  state.lastInspectorKey = "";
   card.classList.add("hidden");
 }
 
@@ -374,6 +386,7 @@ function startGeneration(mode, createFn, badgeText) {
   state.tileBirth.clear();
   state.metricsSeries = [];
   state.curSnap = null;
+  state.lastInspectorKey = "";
   disposeEngine();
   syncModeUI();
   clearTelemetryAndReadout();
@@ -502,6 +515,7 @@ function loadTrace(trace) {
   state.manualCamera = false;
   state.prevTileKeys.clear();
   state.tileBirth.clear();
+  state.lastInspectorKey = "";
   state.loadedTrace = trace;
   const result = replayLoadedTrace(trace);
   state.loadedSnapshots = result.snapshots;
@@ -520,6 +534,7 @@ function enterTraceTab() {
   state.playing = false;
   state.mode = "trace";
   state.manualCamera = false;
+  state.lastInspectorKey = "";
   syncModeUI();
   if (state.loadedTrace && state.loadedSnapshots.length > 0) {
     setRunStatus("COMPLETE", "state-complete");
@@ -549,6 +564,7 @@ function applySystemTheme(override) {
   const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
   const next = override === "light" || override === "dark" ? override : (prefersLight ? "light" : "dark");
   state.theme = next;
+  state.lastInspectorKey = "";
   document.documentElement.dataset.theme = next;
   if (state.curSnap) updateTelemetry();
 }
@@ -780,7 +796,7 @@ function wireEvents() {
     state.hoverCell = { x: gx, y: gy };
   });
   wrap.addEventListener("pointerup", () => { state.dragging = false; state.dragMoved = false; state.wiping = false; });
-  wrap.addEventListener("pointerleave", () => { state.hoverCell = null; });
+  wrap.addEventListener("pointerleave", () => { state.hoverCell = null; state.lastInspectorKey = ""; });
   wrap.addEventListener("wheel", (e) => {
     e.preventDefault();
     state.manualCamera = true;

@@ -93,3 +93,39 @@ export function tileColors(pt, mode, pal, maxStep) {
   const g = harmoniousGlyph(hex, mode);
   return { fill: hex, glyph: g.color, alpha: g.alpha };
 }
+
+function starPoints(pts, outer, inner) {
+  const out = [];
+  for (let i = 0; i < pts * 2; i++) {
+    const a = -Math.PI / 2 + i * (Math.PI / pts);
+    const r = i % 2 === 0 ? outer : inner;
+    out.push(`${(50 + r * Math.cos(a)).toFixed(1)},${(50 + r * Math.sin(a)).toFixed(1)}`);
+  }
+  return out.join(" ");
+}
+
+const FOUR_STAR_PTS = starPoints(4, 38, 14);
+const EIGHT_STAR_PTS = starPoints(8, 37, 19);
+
+export function shapeSvgMarkup(shape, fill) {
+  let body = "";
+  if (shape === "circle") {
+    body = `<circle cx="50" cy="50" r="31" fill="${fill}"/>`;
+  } else if (shape === "square") {
+    body = `<rect x="22" y="22" width="56" height="56" fill="${fill}"/>`;
+  } else if (shape === "diamond") {
+    body = `<polygon points="50,14 86,50 50,86 14,50" fill="${fill}"/>`;
+  } else if (shape === "four_point_star") {
+    body = `<polygon points="${FOUR_STAR_PTS}" fill="${fill}"/>`;
+  } else if (shape === "eight_point_star") {
+    body = `<polygon points="${EIGHT_STAR_PTS}" fill="${fill}"/>`;
+  } else if (shape === "clover") {
+    body =
+      `<circle cx="50" cy="50" r="14" fill="${fill}"/>` +
+      `<circle cx="50" cy="31" r="14.5" fill="${fill}"/>` +
+      `<circle cx="69" cy="50" r="14.5" fill="${fill}"/>` +
+      `<circle cx="50" cy="69" r="14.5" fill="${fill}"/>` +
+      `<circle cx="31" cy="50" r="14.5" fill="${fill}"/>`;
+  }
+  return `<svg class="dom-glyph" viewBox="10 10 80 80" aria-hidden="true">${body}</svg>`;
+}
