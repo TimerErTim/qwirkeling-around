@@ -1,9 +1,9 @@
-//! Anti-aliased PNG renderer in Forged Neobrutalist / raw fantasy tactical-RPG style.
+//! Anti-aliased PNG renderer in a raw neobrutalist tactical grid style.
 
 use std::fs;
 use std::path::Path;
 
-use qwirkle_core::{BoardSnapshot, Coord, PlacedTile, Shape, TileMask};
+use qwirkle_core::{BoardSnapshot, Coord, HighlightKind, PlacedTile, Shape, TileMask};
 use tiny_skia::{
     Color as SkiaColor, FillRule, LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
@@ -84,7 +84,7 @@ pub fn render_png_pixmap(
     let cs = vp.cell_size;
     let id = Transform::identity();
 
-    // Tactical crosshair map grid (when cells >= 14px).
+    // Crosshair grid (when cells >= 14px).
     if opts.show_grid && cs >= 14.0 {
         let (gx0, gx1, gy0, gy1) = vp.visible_grid_range();
         let grid_paint = fill_paint(pal.grid_line, 1.0);
@@ -116,7 +116,8 @@ pub fn render_png_pixmap(
         }
     }
 
-    // WFC uncollapsed cells: sharp ink-bordered cells with square 6x6 micro-pips.
+    // WFC domain overlays: explicit recessed `x` cells for sealed-empty, dimmed 36-pip
+    // unconstrained cells, and bright constrained neighbor cells.
     if opts.show_wfc_domains
         && let Some(domains) = &snapshot.cell_domains
     {
@@ -124,18 +125,54 @@ pub fn render_png_pixmap(
             width: 1.5,
             ..Stroke::default()
         };
+        let sealed_stroke = Stroke {
+            width: 1.0,
+            ..Stroke::default()
+        };
+        let cross_stroke = Stroke {
+            width: 1.4,
+            ..Stroke::default()
+        };
+        let sealed_bg_paint = fill_paint(pal.sealed_bg, 1.0);
+        let grid_paint = fill_paint(pal.grid_line, 1.0);
+        let cross_paint = fill_paint(pal.grid_dot, 1.0);
+        let ink_paint = fill_paint(pal.ink, 1.0);
         for dom in domains {
-            if dom.collapsed || !vp.contains(dom.coord) {
+            if !vp.contains(dom.coord) {
                 continue;
             }
             let (ox, oy) = vp.cell_origin(dom.coord);
-            let t = (dom.tile_candidates as f32 / 36.0).clamp(0.0, 1.0);
-            let bg = pal.entropy_low.lerp(pal.entropy_high, t);
-            let border = if dom.tile_candidates <= 6 {
-                pal.propagated
+            if dom.collapsed {
+                if dom.tile_candidates == 0 && cs >= 14.0 {
+                    if let Some(path) = sharp_rect_path(
+                        ox + 1.5,
+                        oy + 1.5,
+                        (cs - 3.0).max(1.0),
+                        (cs - 3.0).max(1.0),
+                        0.0,
+                    ) {
+                        pixmap.fill_path(&path, &sealed_bg_paint, FillRule::Winding, id, None);
+                        pixmap.stroke_path(&path, &grid_paint, &sealed_stroke, id, None);
+                    }
+                    let inset = cs * 0.28;
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(ox + inset, oy + inset);
+                    pb.line_to(ox + cs - inset, oy + cs - inset);
+                    pb.move_to(ox + cs - inset, oy + inset);
+                    pb.line_to(ox + inset, oy + cs - inset);
+                    if let Some(x_path) = pb.finish() {
+                        pixmap.stroke_path(&x_path, &cross_paint, &cross_stroke, id, None);
+                    }
+                }
+                continue;
+            }
+            let constrained = dom.tile_candidates < 36;
+            let bg = if constrained {
+                pal.entropy_low
             } else {
-                pal.ink
+                pal.entropy_high
             };
+            let pip_alpha = if constrained { 1.0 } else { 0.42 };
             if let Some(path) = sharp_rect_path(
                 ox + 1.5,
                 oy + 1.5,
@@ -144,7 +181,7 @@ pub fn render_png_pixmap(
                 0.0,
             ) {
                 pixmap.fill_path(&path, &fill_paint(bg, 1.0), FillRule::Winding, id, None);
-                pixmap.stroke_path(&path, &fill_paint(border, 1.0), &thin_stroke, id, None);
+                pixmap.stroke_path(&path, &ink_paint, &thin_stroke, id, None);
             }
             let mask = TileMask(dom.mask);
             let inset = cs * 0.14;
@@ -160,7 +197,7 @@ pub fn render_png_pixmap(
                 if let Some(rect) = Rect::from_xywh(px, py, pip, pip) {
                     pixmap.fill_rect(
                         rect,
-                        &fill_paint(pal.tile_color(tile.color()), 1.0),
+                        &fill_paint(pal.tile_color(tile.color()), pip_alpha),
                         id,
                         None,
                     );
@@ -169,7 +206,7 @@ pub fn render_png_pixmap(
         }
     }
 
-    // Anchors: sharp tactical diamonds.
+    // Anchors: sharp diamond markers.
     if opts.show_anchors {
         let anchor_paint = fill_paint(pal.anchor, 1.0);
         let ink_paint = fill_paint(pal.ink, 1.0);
@@ -215,12 +252,12 @@ pub fn render_png_pixmap(
         draw_tile_pixmap(&mut pixmap, pt, &vp, pal, opts, max_step);
     }
 
-    // Chunky Ring-Gold Qwirkle celebration frames.
+    // Completed 6-tile Qwirkle celebration frames.
     if opts.show_highlights && !snapshot.completed_qwirkles.is_empty() {
         draw_qwirkle_rails_pixmap(&mut pixmap, &snapshot.completed_qwirkles, &vp, pal);
     }
 
-    // Mithril cyan propagation cursor frames.
+    // Cyan cursor frames strictly mark cells pruned on this step.
     if opts.show_highlights && !snapshot.propagated.is_empty() {
         let prop_paint = fill_paint(pal.propagated, 1.0);
         let ink_paint = fill_paint(pal.ink, 1.0);
@@ -242,9 +279,14 @@ pub fn render_png_pixmap(
         }
     }
 
-    // Ring-Gold primary RPG cursor frames.
+    // Primary active step cursor colored by semantic HighlightKind.
     if opts.show_highlights {
-        let hi_paint = fill_paint(pal.highlight, 1.0);
+        let hi_rgb = match snapshot.highlight_kind {
+            HighlightKind::TilePlaced => pal.highlight,
+            HighlightKind::SealedEmpty => pal.anchor,
+            HighlightKind::Contradiction => pal.contradiction,
+        };
+        let hi_paint = fill_paint(hi_rgb, 1.0);
         let ink_paint = fill_paint(pal.ink, 1.0);
         let sw = (cs * 0.08).clamp(2.0, 4.0);
         for &coord in &snapshot.highlighted {
@@ -289,7 +331,7 @@ fn draw_tile_pixmap(
         max_step,
     );
 
-    // Hard 100%-opaque neobrutalist offset drop shadow.
+    // Hard opaque offset drop shadow.
     if cs >= 14.0 {
         let sh = (cs * 0.08).clamp(2.0, 5.0);
         if let Some(shadow_path) = sharp_rect_path(ox + pad + sh, oy + pad + sh, size, size, rx) {
@@ -331,7 +373,7 @@ fn draw_tile_pixmap(
         pixmap.stroke_path(&path, &fill_paint(border, 1.0), &stroke, id, None);
     }
 
-    // Chiseled top + left stone bevel inside border.
+    // Top + left inner bevel inside border.
     if cs >= 14.0 {
         let bevel = if opts.color_mode == RenderColorMode::Qwirkle {
             pal.tile_bevel
@@ -353,7 +395,7 @@ fn draw_tile_pixmap(
         }
     }
 
-    // Hard dark runic relief behind shape in Qwirkle mode.
+    // Hard dark shape offset relief in Qwirkle mode.
     if opts.color_mode == RenderColorMode::Qwirkle && cs >= 18.0 {
         let relief = (cs * 0.03).clamp(1.2, 2.2);
         let relief_paint = fill_paint(pal.ink, 0.85);

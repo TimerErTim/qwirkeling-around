@@ -280,7 +280,7 @@ impl WasmEngine {
         serde_json::to_string_pretty(&trace).unwrap_or_else(|_| "{}".to_string())
     }
 
-    /// Exports a crisp Forged Neobrutalist SVG rendered by `qwirkle-render`.
+    /// Exports a crisp neobrutalist SVG rendered by `qwirkle-render`.
     pub fn export_svg(
         &self,
         index: usize,

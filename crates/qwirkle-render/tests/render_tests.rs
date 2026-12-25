@@ -63,6 +63,7 @@ fn sample_snapshot(with_domains: bool) -> BoardSnapshot {
         tiles,
         anchors: vec![Coord::new(0, -1), Coord::new(2, 1)],
         highlighted: vec![Coord::new(5, 0)],
+        highlight_kind: Default::default(),
         propagated: vec![Coord::new(0, 1)],
         completed_qwirkles: vec![qwirkle_line],
         cell_domains,

@@ -3,23 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QWIRKELING AROUND // Interactive Forge &amp; WFC Atlas</title>
+  <title>QWIRKELING AROUND // Interactive Solver &amp; WFC Viewer</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="masthead">
     <div class="masthead-left">
-      <div class="brand-badge">RUNE ENGINE // WASM</div>
+      <div class="brand-badge">QWIRKLE // WASM</div>
       <h1>QWIRKELING AROUND</h1>
-      <p class="subtitle">Exhaustive Qwirkle Solver &amp; Wave Function Collapse Cartography</p>
+      <p class="subtitle">Exhaustive Qwirkle Solver &amp; Wave Function Collapse Generator</p>
     </div>
     <div class="masthead-right">
-      <button id="theme-toggle" class="btn btn-gold" type="button">GONDOR PARCHMENT</button>
+      <button id="theme-toggle" class="btn btn-gold" type="button">LIGHT PAPER</button>
     </div>
   </header>
 
   <main class="workspace">
-    <!-- Left Control Ledger -->
     <aside class="panel controls-panel">
       <div class="panel-stripe"></div>
       <div class="tabs" role="tablist">
@@ -28,7 +27,6 @@
         <button class="tab" data-mode="trace" type="button">TRACE</button>
       </div>
 
-      <!-- Solver Parameters -->
       <section id="params-sim" class="param-group">
         <div class="field-row">
           <label for="sim-players">PLAYERS <span id="sim-players-val" class="val">4</span></label>
@@ -56,10 +54,9 @@
           <label for="sim-swap">SWAP THRESHOLD <span id="sim-swap-val" class="val">0</span></label>
           <input id="sim-swap" type="range" min="0" max="12" value="0" />
         </div>
-        <button id="btn-gen-sim" class="btn btn-gold full" type="button">FORGE NEW RUN</button>
+        <button id="btn-gen-sim" class="btn btn-gold full" type="button">NEW SIMULATION</button>
       </section>
 
-      <!-- WFC Parameters -->
       <section id="params-wfc" class="param-group hidden">
         <div class="field-row">
           <label for="wfc-size">GRID <span id="wfc-size-val" class="val">18&times;18</span></label>
@@ -98,10 +95,9 @@
           <input id="wfc-stop-frontier" type="checkbox" />
           <span>STOP ON EMPTY FRONTIER</span>
         </label>
-        <button id="btn-gen-wfc" class="btn btn-gold full" type="button">SUMMON WFC GRID</button>
+        <button id="btn-gen-wfc" class="btn btn-gold full" type="button">NEW WFC GRID</button>
       </section>
 
-      <!-- Trace Loader -->
       <section id="params-trace" class="param-group hidden">
         <div id="drop-zone" class="drop-zone">
           <p>DROP v2 <code>.JSON</code> TRACE HERE</p>
@@ -113,12 +109,11 @@
 
       <div class="divider"></div>
 
-      <!-- Visual Modes -->
-      <div class="section-label">CARTOGRAPHY MODE</div>
+      <div class="section-label">COLOR MODE</div>
       <div class="mode-grid">
         <button class="chip active" data-cm="qwirkle" type="button">QWIRKLE</button>
-        <button class="chip" data-cm="age-heatmap" type="button">FORGE HEAT</button>
-        <button class="chip" data-cm="player-territory" type="button">FACTIONS</button>
+        <button class="chip" data-cm="age-heatmap" type="button">AGE HEATMAP</button>
+        <button class="chip" data-cm="player-territory" type="button">PLAYERS</button>
         <button class="chip" data-cm="organic-biome" type="button">BIOMES</button>
       </div>
 
@@ -130,8 +125,8 @@
         <label for="wipe-mode-b">RIGHT SIDE</label>
         <select id="wipe-mode-b">
           <option value="organic-biome">BIOMES</option>
-          <option value="age-heatmap">FORGE HEAT</option>
-          <option value="player-territory">FACTIONS</option>
+          <option value="age-heatmap">AGE HEATMAP</option>
+          <option value="player-territory">PLAYERS</option>
           <option value="qwirkle">QWIRKLE</option>
         </select>
       </div>
@@ -154,9 +149,9 @@
         <button id="btn-export-svg" class="btn btn-sm" type="button">SVG</button>
         <button id="btn-export-json" class="btn btn-sm" type="button">TRACE JSON</button>
       </div>
+      <p class="hint">Keys: <code>Space</code> Play &middot; <code>&larr;/&rarr;</code> Step &middot; <code>F</code> Fit &middot; <code>R</code> Seed</p>
     </aside>
 
-    <!-- Main Interactive Viewport -->
     <section class="stage-column">
       <div class="panel canvas-panel">
         <div class="canvas-topbar">
@@ -166,6 +161,16 @@
             <button id="btn-fit" class="btn btn-sm" type="button">FIT VIEW</button>
           </div>
         </div>
+        <div class="legend-strip">
+          <div class="legend-items">
+            <span class="leg"><i class="sw sw-gold"></i>PLACED</span>
+            <span class="leg"><i class="sw sw-slate"></i>&times; SEALED EMPTY</span>
+            <span class="leg"><i class="sw sw-cyan"></i>PRUNED</span>
+            <span class="leg"><i class="sw sw-red"></i>BACKTRACK</span>
+            <span class="leg"><i class="sw sw-qwirkle"></i>QWIRKLE</span>
+          </div>
+          <span id="step-feed" class="step-feed">READY</span>
+        </div>
         <div id="canvas-wrap" class="canvas-wrap">
           <canvas id="board-canvas"></canvas>
           <div id="wipe-handle" class="wipe-handle hidden" aria-label="Drag to wipe color modes">
@@ -173,7 +178,6 @@
           </div>
           <div id="inspector-card" class="inspector-card hidden"></div>
         </div>
-        <!-- Playback Scrubber -->
         <div class="playback-bar">
           <button id="btn-reset" class="btn btn-sm" type="button" title="Reset">&#9198;</button>
           <button id="btn-prev" class="btn btn-sm" type="button" title="Step Back">&#9664;</button>
@@ -188,7 +192,6 @@
         </div>
       </div>
 
-      <!-- Telemetry Stat Sheet -->
       <div class="telemetry-grid">
         <div class="panel stat-card">
           <div class="stat-head"><span>TILES</span><strong id="stat-tiles">0</strong></div>

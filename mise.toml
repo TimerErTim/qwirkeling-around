@@ -33,7 +33,7 @@ ls -lh web/pkg/
 """
 
 [tasks."web:serve"]
-description = "Serve the interactive Forged Neobrutalist WASM blog viewer on http://localhost:8080"
+description = "Serve the interactive WASM blog viewer on http://localhost:8080"
 dir = "{{ config_root }}"
 run = "python3 -m http.server 8080 -d web"
 

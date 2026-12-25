@@ -1,4 +1,4 @@
-//! Synchronized multi-mode wipe frame generator with brutalist pitch-ink & Ring-Gold blade.
+//! Synchronized multi-mode wipe frame generator with ink-and-gold diagonal divider.
 
 use std::fs;
 use std::path::Path;
@@ -136,7 +136,7 @@ fn composite_wipe(a: &Pixmap, b: &Pixmap, t: f32, pal: Palette) -> Result<Pixmap
         out_px[split_byte..row_end].copy_from_slice(&a_px[split_byte..row_end]);
     }
 
-    // 10px pitch-ink outer slash framing a 4px solid Ring-Gold inner blade.
+    // 10px pitch-ink outer slash framing a 4px solid gold inner blade.
     let mut ink_paint = tiny_skia::Paint::default();
     ink_paint.set_color(crate::raster::skia_color(pal.ink, 1.0));
     let mut gold_paint = tiny_skia::Paint::default();

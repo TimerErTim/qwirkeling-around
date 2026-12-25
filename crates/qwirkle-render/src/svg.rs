@@ -1,10 +1,10 @@
-//! Self-contained SVG renderer in Forged Neobrutalist / raw fantasy tactical-RPG style.
+//! Self-contained SVG renderer in a raw neobrutalist tactical grid style.
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use qwirkle_core::{BoardSnapshot, Coord, PlacedTile, Shape, TileMask};
+use qwirkle_core::{BoardSnapshot, Coord, HighlightKind, PlacedTile, Shape, TileMask};
 
 use crate::RenderError;
 use crate::geometry::{ShapeGeometry, clover_lobes, shape_geometry};
@@ -36,7 +36,7 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         pal.bg_base.to_hex()
     );
 
-    // Tactical crosshair map grid (when cells >= 14px).
+    // Crosshair grid (when cells >= 14px).
     if opts.show_grid && cs >= 14.0 {
         let (gx0, gx1, gy0, gy1) = vp.visible_grid_range();
         let line_hex = pal.grid_line.to_hex();
@@ -74,31 +74,61 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         }
     }
 
-    // WFC uncollapsed cells: sharp ink-bordered cells with square 6x6 micro-pips.
+    // WFC domain overlays: explicit recessed `x` cells for sealed-empty, dimmed 36-pip
+    // unconstrained cells, and bright constrained neighbor cells.
     if opts.show_wfc_domains
         && let Some(domains) = &snapshot.cell_domains
     {
+        let sealed_bg = pal.sealed_bg.to_hex();
+        let grid_hex = pal.grid_line.to_hex();
+        let cross_hex = pal.grid_dot.to_hex();
+        let ink_hex = pal.ink.to_hex();
         for dom in domains {
-            if dom.collapsed || !vp.contains(dom.coord) {
+            if !vp.contains(dom.coord) {
                 continue;
             }
             let (ox, oy) = vp.cell_origin(dom.coord);
-            let t = (dom.tile_candidates as f32 / 36.0).clamp(0.0, 1.0);
-            let bg = pal.entropy_low.lerp(pal.entropy_high, t);
-            let border = if dom.tile_candidates <= 6 {
-                pal.propagated
+            if dom.collapsed {
+                if dom.tile_candidates == 0 && cs >= 14.0 {
+                    let inset = cs * 0.28;
+                    let _ = writeln!(
+                        out,
+                        r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" fill="{sealed_bg}" stroke="{grid_hex}" stroke-width="1"/>"#,
+                        ox + 1.5,
+                        oy + 1.5,
+                        (cs - 3.0).max(1.0),
+                        (cs - 3.0).max(1.0)
+                    );
+                    let _ = writeln!(
+                        out,
+                        r#"<path d="M{:.2},{:.2}L{:.2},{:.2}M{:.2},{:.2}L{:.2},{:.2}" stroke="{cross_hex}" stroke-width="1.4"/>"#,
+                        ox + inset,
+                        oy + inset,
+                        ox + cs - inset,
+                        oy + cs - inset,
+                        ox + cs - inset,
+                        oy + inset,
+                        ox + inset,
+                        oy + cs - inset
+                    );
+                }
+                continue;
+            }
+            let constrained = dom.tile_candidates < 36;
+            let bg = if constrained {
+                pal.entropy_low
             } else {
-                pal.ink
+                pal.entropy_high
             };
+            let pip_alpha = if constrained { 1.0 } else { 0.42 };
             let _ = writeln!(
                 out,
-                r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" fill="{}" stroke="{}" stroke-width="1.5"/>"#,
+                r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" fill="{}" stroke="{ink_hex}" stroke-width="1.5"/>"#,
                 ox + 1.5,
                 oy + 1.5,
                 (cs - 3.0).max(1.0),
                 (cs - 3.0).max(1.0),
-                bg.to_hex(),
-                border.to_hex()
+                bg.to_hex()
             );
             let mask = TileMask(dom.mask);
             let inset = cs * 0.14;
@@ -106,6 +136,11 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
             let step = span / 6.0;
             let pip = (step * 0.68).max(1.2);
             let pip_off = (step - pip) * 0.5;
+            let op = if pip_alpha < 0.99 {
+                format!(r#" opacity="{pip_alpha:.2}""#)
+            } else {
+                String::new()
+            };
             for tile in mask.iter_tiles() {
                 let c = tile.color_u8() as f32;
                 let s = tile.shape_u8() as f32;
@@ -113,14 +148,14 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
                 let py = oy + inset + c * step + pip_off;
                 let _ = writeln!(
                     out,
-                    r#"<rect x="{px:.2}" y="{py:.2}" width="{pip:.2}" height="{pip:.2}" fill="{}"/>"#,
+                    r#"<rect x="{px:.2}" y="{py:.2}" width="{pip:.2}" height="{pip:.2}" fill="{}"{op}/>"#,
                     pal.tile_color(tile.color()).to_hex()
                 );
             }
         }
     }
 
-    // Anchors: sharp tactical diamonds.
+    // Anchors: sharp diamond markers.
     if opts.show_anchors {
         let anchor_hex = pal.anchor.to_hex();
         let ink_hex = pal.ink.to_hex();
@@ -157,12 +192,12 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         write_tile_svg(&mut out, pt, &vp, pal, opts, max_step);
     }
 
-    // Chunky Ring-Gold Qwirkle celebration frames.
+    // Completed 6-tile Qwirkle celebration frames.
     if opts.show_highlights && !snapshot.completed_qwirkles.is_empty() {
         draw_qwirkle_rails_svg(&mut out, &snapshot.completed_qwirkles, &vp, pal);
     }
 
-    // Mithril cyan propagation cursor frames.
+    // Cyan cursor frames strictly mark cells pruned on this step.
     if opts.show_highlights && !snapshot.propagated.is_empty() {
         let prop_hex = pal.propagated.to_hex();
         let ink_hex = pal.ink.to_hex();
@@ -175,9 +210,14 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         }
     }
 
-    // Ring-Gold primary RPG cursor frames.
+    // Primary active step cursor colored by semantic HighlightKind.
     if opts.show_highlights {
-        let hi_hex = pal.highlight.to_hex();
+        let hi_rgb = match snapshot.highlight_kind {
+            HighlightKind::TilePlaced => pal.highlight,
+            HighlightKind::SealedEmpty => pal.anchor,
+            HighlightKind::Contradiction => pal.contradiction,
+        };
+        let hi_hex = hi_rgb.to_hex();
         let ink_hex = pal.ink.to_hex();
         let sw = (cs * 0.08).clamp(2.0, 4.0);
         for &coord in &snapshot.highlighted {
@@ -213,7 +253,7 @@ fn write_tile_svg(
         max_step,
     );
 
-    // Hard 100%-opaque neobrutalist offset drop shadow.
+    // Hard opaque offset drop shadow.
     if cs >= 14.0 {
         let sh = (cs * 0.08).clamp(2.0, 5.0);
         let _ = writeln!(
@@ -247,7 +287,7 @@ fn write_tile_svg(
         border.to_hex()
     );
 
-    // Chiseled top + left stone bevel inside tile border.
+    // Top + left inner bevel inside border.
     if cs >= 14.0 {
         let bevel = if opts.color_mode == RenderColorMode::Qwirkle {
             pal.tile_bevel
@@ -269,7 +309,7 @@ fn write_tile_svg(
         );
     }
 
-    // Hard dark runic relief behind shape in Qwirkle mode.
+    // Hard dark shape offset relief in Qwirkle mode.
     if opts.color_mode == RenderColorMode::Qwirkle && cs >= 18.0 {
         let relief = (cs * 0.03).clamp(1.2, 2.2);
         write_shape_svg(

@@ -6,7 +6,9 @@ use serde_json::json;
 use crate::bag::TileBag;
 use crate::board::Board;
 use crate::model::{Coord, PlacedTile, Tile};
-use crate::observer::{BoardSnapshot, GenerationEvent, Observer, RunStatus, TurnAction};
+use crate::observer::{
+    BoardSnapshot, GenerationEvent, HighlightKind, Observer, RunStatus, TurnAction,
+};
 use crate::solver::{BestMoveSolver, MoveChoice, SolverConfig, TieBreak};
 
 /// Configuration for [`QwirkleSim`].
@@ -274,6 +276,7 @@ impl QwirkleSim {
             tiles,
             anchors,
             highlighted: self.last_highlighted.clone(),
+            highlight_kind: HighlightKind::TilePlaced,
             propagated: Vec::new(),
             completed_qwirkles: self.last_completed_qwirkles.clone(),
             cell_domains: None,

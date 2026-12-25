@@ -16,10 +16,10 @@ pub use model::{
     Axis, Bounds, Color, Coord, PlacedTile, Shape, Tile, TileMask, allowed_tiles_for_line,
 };
 pub use observer::{
-    BoardSnapshot, CellDomainDelta, CellDomainView, FnObserver, GenerationEvent, JsonLinesObserver,
-    MetricsCsvObserver, MultiObserver, NoopObserver, Observer, RecordingObserver, RunStatus,
-    SimulationTrace, SnapshotPolicy, StepMetrics, TraceRecord, TurnAction, WfcOutcome,
-    event_step_info,
+    BoardSnapshot, CellDomainDelta, CellDomainView, FnObserver, GenerationEvent, HighlightKind,
+    JsonLinesObserver, MetricsCsvObserver, MultiObserver, NoopObserver, Observer,
+    RecordingObserver, RunStatus, SimulationTrace, SnapshotPolicy, StepMetrics, TraceRecord,
+    TurnAction, WfcOutcome, event_step_info,
 };
 pub use sim::{QwirkleSim, SimConfig};
 pub use solver::{BestMoveSolver, MoveChoice, SolverConfig, TieBreak};

@@ -90,7 +90,7 @@ pub fn load_csv_series(
     })
 }
 
-/// Renders a Forged Neobrutalist stat-sheet SVG line chart matching Dark/Light themes.
+/// Renders a neobrutalist stat-sheet SVG line chart matching Dark/Light themes.
 pub fn render_line_chart_svg(
     title: &str,
     x_label: &str,

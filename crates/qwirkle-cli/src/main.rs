@@ -24,7 +24,7 @@ use qwirkle_wfc::{CollapseGuide, WfcConfig, WfcGenerator, WfcSelectionMode};
 #[command(
     name = "qwirkle",
     version,
-    about = "Qwirkle & WFC organic structure generator (Forged Neobrutalist renderer)"
+    about = "Qwirkle & WFC organic structure generator"
 )]
 struct Cli {
     #[command(subcommand)]

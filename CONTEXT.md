@@ -11,13 +11,14 @@ The overarching goal of this project is to produce a **video and blog post** doc
 - Neural-Guided WFC and classical RL extensions,
 - Visual comparisons, step-by-step animations, and an interactive browser viewer.
 
-### Visual Direction: Forged Neobrutalism
+### Visual Direction: Neobrutalist
 
-All renderers (`qwirkle-render`), SVG charts, video transitions, and the WASM blog viewer (`web/`) share one cohesive **Forged Neobrutalist** style infused with raw LOTR / tactical-RPG cartography:
-- Flat matte stone/parchment surfaces (`#141312` Moria Slate dark, `#F4EFE2` Gondor Parchment light) — no blurry glassmorphism or SaaS gradients.
-- Sharp square/tight-corner blocks, thick `#090807` pitch-ink borders, hard 100%-opaque offset drop shadows, chiseled top/left bevels, crosshair tactical gridlines.
-- Ring-Gold (`#FFD43B`) active cursors and triple-outlined Qwirkle celebration frames; Mithril Cyan (`#22D3EE`) WFC propagation rings; square `6×6` superposition micro-pips.
-- 4 color modes: `Qwirkle` (forged stone + jewel runes), `AgeHeatmap` (ember strata), `PlayerTerritory` (heraldic faction banners), `OrganicBiome` (Middle-earth tactical map).
+All renderers (`qwirkle-render`), SVG charts, video transitions, and the WASM blog viewer (`web/`) share one cohesive **neobrutalist** style:
+- Flat matte surfaces (`#141312` dark slate, `#F4EFE2` warm paper) — no blurry glassmorphism or soft gradients.
+- Sharp square/tight-corner blocks, thick `#090807` ink borders, hard 100%-opaque offset drop shadows, crisp top/left bevels, crosshair gridlines.
+- Semantic step cursors: Gold (`#FFD43B`) for placed tiles, Slate (`#ACA08A`) for sealed-empty cells, Red (`#F03E3E`) for backtracks/contradictions, Cyan (`#22D3EE`) strictly for cells pruned by propagation on the current step.
+- WFC domain visibility: recessed `×` marks for cells collapsed to `Empty`, dimmed 36-pip unconstrained cells, full-bright constrained neighbor cells (`1..35` options) with neutral ink borders.
+- 4 color modes: `Qwirkle` (dark stone tile + jewel colors), `AgeHeatmap` (ember ramp), `PlayerTerritory` (distinct player banner colors), `OrganicBiome` (tactical biome map).
 
 ### Observability & Motion Canvas v2 Trace Schema
 
@@ -27,8 +28,8 @@ All renderers (`qwirkle-render`), SVG charts, video transitions, and the WASM bl
   - Stores `final_bounds` upfront so animators know world extents on frame 0.
   - `QwirkleTurn` includes exact `scored_lines: Vec<ScoredLine>` (line coordinates, axis, points, `is_qwirkle`).
   - `WfcStep` includes lossless `domain_deltas: Vec<CellDomainDelta>` (`before_mask` → `after_mask` for the collapsed cell, every propagated cell, and backtrack recovery; `restarted: true` signals resetting all cells to `ALL_STATES`) plus `completed_qwirkles`.
-  - Losslessly replayable in Motion Canvas, JavaScript (`web/app.js`), or custom tools without storing giant per-step full snapshots.
-- **Offline rendering & storytelling tools**: `FixedBounds` & `SmoothFollow` video cameras, brutalist diagonal `wipe` transitions, hard-framed `compare` sheets, and stat-sheet SVG `chart` plots from `MetricsCsvObserver` CSVs.
+  - `BoardSnapshot` includes `highlight_kind: HighlightKind` (`tile_placed`, `sealed_empty`, `contradiction`).
+- **Offline rendering & storytelling tools**: `FixedBounds` & `SmoothFollow` video cameras, diagonal `wipe` transitions, hard-framed `compare` sheets, and stat-sheet SVG `chart` plots from `MetricsCsvObserver` CSVs.
 
 ## 1. Domain: Qwirkle
 
@@ -38,12 +39,12 @@ All renderers (`qwirkle-render`), SVG charts, video transitions, and the WASM bl
 
 ## 2. Active Workspace Crates
 
-- **`crates/qwirkle-core`**: `model`, `board` (`collect_scored_lines`), `bag`, `solver` (stack-allocated inner loop, optional `parallel` feature), `observer` (`ScoredLine`, `CellDomainDelta`, `MetricsCsvObserver`, v2 `SimulationTrace`, per-child `MultiObserver` dispatch), `sim`, `export`.
-- **`crates/qwirkle-wfc`**: `grid`, `guide` (`CollapseGuide`, `UniformGuide` with O(1) entropy fast-path, `AffinityGuide`), `generator` (sound committed-run/bridge propagation, exact `domain_deltas`, Qwirkle detection, `VecDeque` backtracking + restarts).
-- **`crates/qwirkle-render`**: Forged Neobrutalist SVG & `tiny-skia` PNG backends (optional `parallel` feature), 4 color modes, `SmoothFollow` camera, `wipe`, `compare`, and `chart` SVG generators.
-- **`crates/qwirkle-wasm`**: `cdylib` + `rlib` WebAssembly bindings (`WasmEngine`) powering live browser Qwirkle/WFC playback, timeline scrubbing, SVG export, and Motion-Canvas v2 JSON export.
+- **`crates/qwirkle-core`**: `model`, `board` (`collect_scored_lines`), `bag`, `solver` (stack-allocated inner loop, optional `parallel` feature), `observer` (`HighlightKind`, `ScoredLine`, `CellDomainDelta`, `MetricsCsvObserver`, v2 `SimulationTrace`, per-child `MultiObserver` dispatch), `sim`, `export`.
+- **`crates/qwirkle-wfc`**: `grid`, `guide` (`CollapseGuide`, `UniformGuide` with O(1) entropy fast-path, `AffinityGuide`), `generator` (sound committed-run/bridge propagation, exact `domain_deltas`, Qwirkle detection, `VecDeque` backtracking + restarts), no `rayon` dependency.
+- **`crates/qwirkle-render`**: Neobrutalist SVG (always available) & optional `raster` (`tiny-skia`) PNG backends (optional `parallel` feature), 4 color modes, `SmoothFollow` camera, `wipe`, `compare`, and `chart` SVG generators.
+- **`crates/qwirkle-wasm`**: `cdylib` + `rlib` WebAssembly bindings (`WasmEngine`) compiled without `rayon`/`tiny-skia`, powering live browser Qwirkle/WFC playback, timeline scrubbing, SVG export, and Motion-Canvas v2 JSON export.
 - **`crates/qwirkle-cli`**: `qwirkle` CLI with `sim`, `wfc`, `render`, `wipe`, `compare`, and `chart` subcommands.
-- **`web/`**: Zero-bundler standalone interactive Forged Neobrutalist blog viewer (`?embed=1` iframe support, drag-and-drop v2 JSON trace replay, split-screen wipe slider, hover rune inspector, live sparklines).
+- **`web/`**: Zero-bundler standalone interactive blog viewer deployed to GitHub Pages (`.github/workflows/pages.yml`), supporting `?embed=1`, URL presets (`?mode=`, `?seed=`, `?color=`, `?players=`, `?stones=`, `?size=`, `?guide=`, `?autoplay=1`), drag-and-drop v2 JSON trace replay, split-screen wipe slider, hover inspector, legend + live step feed, keyboard shortcuts, and live sparklines.
 
 ## 3. Organic Structure Generation
 

@@ -283,10 +283,37 @@ input[type="range"]::-webkit-slider-thumb {
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: var(--border-w) solid var(--ink);
+  border-bottom: 2px solid var(--ink);
   background: var(--panel-alt);
 }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
+
+.legend-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  border-bottom: var(--border-w) solid var(--ink);
+  background: var(--bg);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.leg { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border: 1.5px solid var(--ink); }
+.sw-gold { background: var(--gold); }
+.sw-slate { background: #ACA08A; }
+.sw-cyan { background: var(--cyan); }
+.sw-red { background: var(--red); }
+.sw-qwirkle { background: transparent; border: 2.5px solid var(--gold); outline: 1px solid var(--ink); }
+.step-feed { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
 
 .badge {
   font-size: 10px;

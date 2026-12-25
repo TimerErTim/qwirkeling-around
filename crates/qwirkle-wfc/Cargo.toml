@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-qwirkle-core = { workspace = true }
+qwirkle-core = { workspace = true, default-features = false }
 rand = { workspace = true }
 rand_chacha = { workspace = true }
 serde = { workspace = true }

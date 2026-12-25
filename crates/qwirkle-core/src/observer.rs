@@ -36,6 +36,17 @@ pub struct CellDomainDelta {
     pub after_mask: u64,
 }
 
+/// Semantic meaning of `BoardSnapshot::highlighted` cells so renderers and viewers
+/// distinguish placed tiles, sealed-empty cells, and WFC backtracks.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HighlightKind {
+    #[default]
+    TilePlaced,
+    SealedEmpty,
+    Contradiction,
+}
+
 /// Self-contained point-in-time snapshot of a generator's board state.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct BoardSnapshot {
@@ -44,6 +55,8 @@ pub struct BoardSnapshot {
     pub tiles: Vec<PlacedTile>,
     pub anchors: Vec<Coord>,
     pub highlighted: Vec<Coord>,
+    #[serde(default)]
+    pub highlight_kind: HighlightKind,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub propagated: Vec<Coord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

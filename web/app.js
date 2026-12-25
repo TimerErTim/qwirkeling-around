@@ -25,16 +25,16 @@ const HEAT_STOPS = [
 
 const THEMES = {
   dark: {
-    bg: "#141312", grid: "#26231F", tick: "#4A433A",
+    bg: "#141312", sealedBg: "#0F0E0D", grid: "#26231F", tick: "#4A433A",
     tileBody: "#201E1B", bevel: "#3A352E", ink: "#090807", shadow: "#050504",
-    gold: "#FFD43B", goldInner: "#FFF3BF", cyan: "#22D3EE", anchor: "#D6C7A9",
-    entLow: "#164E63", entHigh: "#23201C", text: "#F4EFE2",
+    gold: "#FFD43B", goldInner: "#FFF3BF", cyan: "#22D3EE", red: "#F03E3E", anchor: "#ACA08A",
+    entLow: "#183A4A", entHigh: "#1E1C19", text: "#F4EFE2",
   },
   light: {
-    bg: "#F4EFE2", grid: "#D5CCB8", tick: "#8A7E66",
+    bg: "#F4EFE2", sealedBg: "#E3DBC9", grid: "#D5CCB8", tick: "#8A7E66",
     tileBody: "#1E1B18", bevel: "#3D3730", ink: "#090807", shadow: "#090807",
-    gold: "#FFD43B", goldInner: "#FFF3BF", cyan: "#0891B2", anchor: "#8A7E66",
-    entLow: "#A5F3FC", entHigh: "#E5DDCB", text: "#0D0C0B",
+    gold: "#FFD43B", goldInner: "#FFF3BF", cyan: "#0891B2", red: "#E03131", anchor: "#7A6E5A",
+    entLow: "#BAE6FD", entHigh: "#E9E2D2", text: "#0D0C0B",
   },
 };
 
@@ -268,17 +268,35 @@ function renderPass(snap, mode, w, h, now) {
 
   if (!snap) return;
 
-  // WFC uncollapsed domains (square 6x6 micro-pips).
+  // WFC domains: recessed `x` cells for sealed-empty, dimmed 36-pip unconstrained cells,
+  // and full-bright constrained neighbor cells (neutral ink border; cyan reserved for pruned).
   if (state.showDomains && snap.cell_domains && cs >= 12) {
     for (const dom of snap.cell_domains) {
-      if (dom.collapsed) continue;
       if (dom.coord.x < minGx || dom.coord.x > maxGx || dom.coord.y < minGy || dom.coord.y > maxGy) continue;
       const [ox, oy] = toScreen(dom.coord.x, dom.coord.y);
-      const t = Math.min(1, dom.tile_candidates / 36);
-      const bg = t < 0.25 ? pal.entLow : pal.entHigh;
-      ctx.fillStyle = bg;
+      if (dom.collapsed) {
+        if (dom.tile_candidates === 0 && cs >= 14) {
+          ctx.fillStyle = pal.sealedBg;
+          ctx.fillRect(ox + 1.5, oy + 1.5, cs - 3, cs - 3);
+          ctx.strokeStyle = pal.grid;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(ox + 1.5, oy + 1.5, cs - 3, cs - 3);
+          const inset = cs * 0.28;
+          ctx.strokeStyle = pal.tick;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(ox + inset, oy + inset);
+          ctx.lineTo(ox + cs - inset, oy + cs - inset);
+          ctx.moveTo(ox + cs - inset, oy + inset);
+          ctx.lineTo(ox + inset, oy + cs - inset);
+          ctx.stroke();
+        }
+        continue;
+      }
+      const constrained = dom.tile_candidates < 36;
+      ctx.fillStyle = constrained ? pal.entLow : pal.entHigh;
       ctx.fillRect(ox + 1.5, oy + 1.5, cs - 3, cs - 3);
-      ctx.strokeStyle = dom.tile_candidates <= 6 ? pal.cyan : pal.ink;
+      ctx.strokeStyle = pal.ink;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(ox + 1.5, oy + 1.5, cs - 3, cs - 3);
 
@@ -287,6 +305,8 @@ function renderPass(snap, mode, w, h, now) {
       const pip = Math.max(1.2, step * 0.68);
       const po = (step - pip) * 0.5;
       const mask = BigInt(dom.mask);
+      ctx.save();
+      ctx.globalAlpha = constrained ? 1.0 : 0.42;
       for (let i = 0; i < 36; i++) {
         if ((mask & (1n << BigInt(i))) !== 0n) {
           const c = Math.floor(i / 6);
@@ -295,6 +315,7 @@ function renderPass(snap, mode, w, h, now) {
           ctx.fillRect(ox + inset + s * step + po, oy + inset + c * step + po, pip, pip);
         }
       }
+      ctx.restore();
     }
   }
 
@@ -372,7 +393,7 @@ function renderPass(snap, mode, w, h, now) {
     drawShape(pt.tile.shape, tx, ty, size, tc.glyph, tc.alpha);
   }
 
-  // Ring-Gold Qwirkle celebration frames.
+  // Completed 6-tile Qwirkle celebration frames.
   if (state.showHighlights && snap.completed_qwirkles) {
     for (const line of snap.completed_qwirkles) {
       if (!line.length) continue;
@@ -393,7 +414,7 @@ function renderPass(snap, mode, w, h, now) {
     }
   }
 
-  // Cyan propagation rings & Ring-Gold cursor.
+  // Cyan propagation cursors & semantic active-step cursor.
   if (state.showHighlights && snap.propagated) {
     const sw = Math.max(1.6, Math.min(3.0, cs * 0.065));
     for (const p of snap.propagated) {
@@ -406,13 +427,18 @@ function renderPass(snap, mode, w, h, now) {
     }
   }
   if (state.showHighlights && snap.highlighted) {
+    const hiColor = snap.highlight_kind === "sealed_empty"
+      ? pal.anchor
+      : snap.highlight_kind === "contradiction"
+        ? pal.red
+        : pal.gold;
     const sw = Math.max(2.0, Math.min(4.0, cs * 0.08));
     for (const hCell of snap.highlighted) {
       const [ox, oy] = toScreen(hCell.x, hCell.y);
       const pad = cs * 0.025;
       ctx.strokeStyle = pal.ink; ctx.lineWidth = sw + 2;
       ctx.strokeRect(ox + pad, oy + pad, cs - pad * 2, cs - pad * 2);
-      ctx.strokeStyle = pal.gold; ctx.lineWidth = sw;
+      ctx.strokeStyle = hiColor; ctx.lineWidth = sw;
       ctx.strokeRect(ox + pad, oy + pad, cs - pad * 2, cs - pad * 2);
     }
   }
@@ -473,7 +499,48 @@ function loadCursor(idx) {
   $("timeline").max = Math.max(0, total - 1);
   $("timeline").value = clamped;
   $("step-readout").textContent = `STEP ${clamped} / ${Math.max(0, total - 1)}`;
+  updateStepFeed(clamped);
   updateTelemetry();
+}
+
+function updateStepFeed(idx) {
+  const el = $("step-feed");
+  let ev = null;
+  if (state.mode === "trace") {
+    const rec = state.loadedTrace?.records?.[idx];
+    ev = rec?.event || null;
+  } else if (state.engine) {
+    try { ev = JSON.parse(state.engine.event_at(idx)); } catch { ev = null; }
+  }
+  if (!ev) {
+    el.textContent = "READY";
+    return;
+  }
+  if (ev.kind === "run_started") {
+    el.textContent = `START · ${ev.generator.toUpperCase()} SEED ${ev.seed}`;
+  } else if (ev.kind === "qwirkle_turn") {
+    const p = ev.player_id + 1;
+    if (ev.action?.type === "place") {
+      const q = ev.qwirkles_scored ? ` · ${ev.qwirkles_scored} QWIRKLE!` : "";
+      el.textContent = `TURN ${ev.turn_index} · P${p} PLACED ${ev.action.placements.length} (+${ev.score_gained} PTS)${q}`;
+    } else if (ev.action?.type === "swap") {
+      el.textContent = `TURN ${ev.turn_index} · P${p} SWAPPED ${ev.action.count}`;
+    } else {
+      el.textContent = `TURN ${ev.turn_index} · P${p} PASSED`;
+    }
+  } else if (ev.kind === "wfc_step") {
+    const c = `(${ev.coord.x},${ev.coord.y})`;
+    if (ev.outcome?.type === "collapsed_tile") {
+      const t = ev.outcome.tile;
+      el.textContent = `STEP ${ev.step_index} · PLACED ${c} ${t.color.toUpperCase()} ${t.shape.toUpperCase()} · PRUNED ${ev.propagated_cells}`;
+    } else if (ev.outcome?.type === "collapsed_empty") {
+      el.textContent = `STEP ${ev.step_index} · SEALED ${c} EMPTY`;
+    } else if (ev.outcome?.type === "contradiction") {
+      el.textContent = `STEP ${ev.step_index} · ${ev.outcome.restarted ? "RESTARTED" : "BACKTRACK"} @ ${c}`;
+    }
+  } else {
+    el.textContent = `FINISHED · ${ev.total_tiles_placed ?? 0} TILES`;
+  }
 }
 
 function drawSparkline(svgId, values, color) {
@@ -534,6 +601,14 @@ function updateInspector() {
     return;
   }
   const dom = state.curSnap.cell_domains?.find((d) => d.coord.x === x && d.coord.y === y);
+  if (dom && dom.collapsed && dom.tile_candidates === 0) {
+    card.classList.remove("hidden");
+    card.innerHTML =
+      `<div class="ins-title">(${x}, ${y}) // SEALED EMPTY</div>` +
+      `<div>Collapsed to Empty.</div>` +
+      `<div>Terminates adjacent lines.</div>`;
+    return;
+  }
   if (dom && !dom.collapsed) {
     card.classList.remove("hidden");
     const mask = BigInt(dom.mask);
@@ -587,7 +662,8 @@ function forgeWfc() {
   const seed = BigInt($("wfc-seed").value || "42");
   const stopF = $("wfc-stop-frontier").checked;
   state.engine = WasmEngine.new_wfc(sz, sz, seed, ew, frontier, affinity, lb, stopF);
-  loadCursor(0);
+  state.engine.step_many(1);
+  loadCursor(state.engine.len() - 1);
   snapCameraImmediate();
   $("status-badge").textContent = `WFC // ${sz}x${sz} ${affinity ? "AFFINITY" : "UNIFORM"}`;
 }
@@ -609,7 +685,7 @@ function replayLoadedTrace(trace) {
     const grid = new Array(w * h).fill(ALL);
     let stepTiles = new Map();
     let stepIdx = 0;
-    const pushSnap = (highlighted, propagated, qwirkles, entropy) => {
+    const pushSnap = (highlighted, highlightKind, propagated, qwirkles, entropy) => {
       const tiles = Array.from(stepTiles.values());
       const doms = [];
       for (let y = 0; y < h; y++) {
@@ -622,16 +698,19 @@ function replayLoadedTrace(trace) {
         }
       }
       state.loadedSnapshots.push({
-        step_index: stepIdx, bounds, tiles, anchors: [], highlighted, propagated, completed_qwirkles: qwirkles, cell_domains: doms,
+        step_index: stepIdx, bounds, tiles, anchors: [], highlighted, highlight_kind: highlightKind, propagated, completed_qwirkles: qwirkles, cell_domains: doms,
         metrics: { tile_count: tiles.length, qwirkle_count: 0, compactness: 0 },
       });
       state.loadedMetrics.push({ step: stepIdx, tiles: tiles.length, qwirkles: 0, compactness: 0, anchors: 0, entropy });
     };
-    pushSnap([], [], [], 0);
+    pushSnap([], "tile_placed", [], [], 0);
     for (const rec of trace.records) {
       const ev = rec.event;
       if (ev.kind === "wfc_step") {
         stepIdx++;
+        let hKind = "tile_placed";
+        if (ev.outcome?.type === "collapsed_empty") hKind = "sealed_empty";
+        else if (ev.outcome?.type === "contradiction") hKind = "contradiction";
         if (ev.outcome?.type === "contradiction" && ev.outcome.restarted) {
           grid.fill(ALL); stepTiles.clear();
         } else if (ev.domain_deltas) {
@@ -652,7 +731,7 @@ function replayLoadedTrace(trace) {
           }
         }
         const prop = (ev.domain_deltas || []).filter((d) => d.coord.x !== ev.coord.x || d.coord.y !== ev.coord.y).map((d) => d.coord);
-        pushSnap([ev.coord], prop, ev.completed_qwirkles || [], ev.entropy_before || 0);
+        pushSnap([ev.coord], hKind, prop, ev.completed_qwirkles || [], ev.entropy_before || 0);
       }
     }
     if (trace.final_snapshot) {
@@ -727,7 +806,7 @@ function wireEvents() {
   $("theme-toggle").addEventListener("click", () => {
     state.theme = state.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = state.theme;
-    $("theme-toggle").textContent = state.theme === "dark" ? "GONDOR PARCHMENT" : "MORIA SLATE";
+    $("theme-toggle").textContent = state.theme === "dark" ? "LIGHT PAPER" : "DARK SLATE";
     updateTelemetry();
   });
 
@@ -903,9 +982,71 @@ function tick(ts) {
 
 async function boot() {
   wireEvents();
+  window.addEventListener("keydown", (e) => {
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      $("btn-play").click();
+    } else if (e.code === "ArrowRight") {
+      e.preventDefault();
+      $("btn-next").click();
+    } else if (e.code === "ArrowLeft") {
+      e.preventDefault();
+      $("btn-prev").click();
+    } else if (e.key === "f" || e.key === "F") {
+      $("btn-fit").click();
+    } else if (e.key === "r" || e.key === "R") {
+      if (state.mode === "wfc") $("wfc-rand-seed").click();
+      else $("sim-rand-seed").click();
+    }
+  });
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("theme") === "light") {
+    state.theme = "light";
+    document.documentElement.dataset.theme = "light";
+    $("theme-toggle").textContent = "DARK SLATE";
+  }
+  const colorParam = params.get("color");
+  if (colorParam && ["qwirkle", "age-heatmap", "player-territory", "organic-biome"].includes(colorParam)) {
+    state.colorMode = colorParam;
+    document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.cm === colorParam));
+  }
+  if (params.has("seed")) {
+    $("sim-seed").value = params.get("seed");
+    $("wfc-seed").value = params.get("seed");
+  }
+  if (params.has("players")) {
+    $("sim-players").value = params.get("players");
+    $("sim-players-val").textContent = params.get("players");
+  }
+  if (params.has("stones")) {
+    $("sim-stones").value = params.get("stones");
+    $("sim-stones-val").textContent = params.get("stones");
+  }
+  if (params.has("size")) {
+    const s = params.get("size");
+    $("wfc-size").value = s;
+    $("wfc-size-val").textContent = `${s}\u00d7${s}`;
+  }
+  if (params.get("guide") === "uniform" || params.get("guide") === "affinity") {
+    $("wfc-guide").value = params.get("guide");
+  }
+
   await init();
   state.ready = true;
-  forgeSim();
+  if (params.get("mode") === "wfc") {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.mode === "wfc"));
+    $("params-sim").classList.add("hidden");
+    $("params-wfc").classList.remove("hidden");
+    forgeWfc();
+  } else {
+    forgeSim();
+  }
+  if (params.get("autoplay") === "1") {
+    state.playing = true;
+    $("btn-play").textContent = "PAUSE";
+  }
   requestAnimationFrame(tick);
 }
 

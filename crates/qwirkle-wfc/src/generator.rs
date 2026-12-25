@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 
 use qwirkle_core::{
-    Axis, BoardSnapshot, CellDomainDelta, Coord, GenerationEvent, Observer, PlacedTile, RunStatus,
-    TileMask, WfcOutcome, allowed_tiles_for_line,
+    Axis, BoardSnapshot, CellDomainDelta, Coord, GenerationEvent, HighlightKind, Observer,
+    PlacedTile, RunStatus, TileMask, WfcOutcome, allowed_tiles_for_line,
 };
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -263,6 +263,7 @@ pub struct WfcGenerator<G: CollapseGuide> {
     finished: bool,
     status: RunStatus,
     last_highlighted: Vec<Coord>,
+    last_highlight_kind: HighlightKind,
     last_propagated: Vec<Coord>,
     last_completed_qwirkles: Vec<Vec<Coord>>,
 }
@@ -299,6 +300,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             finished: false,
             status: RunStatus::Completed,
             last_highlighted: Vec::new(),
+            last_highlight_kind: HighlightKind::TilePlaced,
             last_propagated: Vec::new(),
             last_completed_qwirkles: Vec::new(),
         }
@@ -402,8 +404,10 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         match propagate(&mut self.grid, &[coord]) {
             Ok(prop_coords) => {
                 let outcome = if chosen_bit == TileMask::EMPTY_BIT {
+                    self.last_highlight_kind = HighlightKind::SealedEmpty;
                     WfcOutcome::CollapsedEmpty
                 } else {
+                    self.last_highlight_kind = HighlightKind::TilePlaced;
                     let tile = chosen_mask
                         .single_tile()
                         .expect("chosen bit must represent a valid tile");
@@ -659,6 +663,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
         let propagated_cells = self.last_propagated.len();
         self.last_highlighted.clear();
         self.last_highlighted.push(last_coord);
+        self.last_highlight_kind = HighlightKind::Contradiction;
 
         let event = GenerationEvent::WfcStep {
             step_index: self.step_index,
@@ -689,6 +694,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             tiles,
             anchors: Vec::new(),
             highlighted: self.last_highlighted.clone(),
+            highlight_kind: self.last_highlight_kind,
             propagated: self.last_propagated.clone(),
             completed_qwirkles: self.last_completed_qwirkles.clone(),
             cell_domains: Some(self.grid.domain_views()),
