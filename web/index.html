@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,9 +12,6 @@
       <div class="brand-badge">QWIRKLE // WASM</div>
       <h1>QWIRKELING AROUND</h1>
       <p class="subtitle">Exhaustive Qwirkle Solver &amp; Wave Function Collapse Generator</p>
-    </div>
-    <div class="masthead-right">
-      <button id="theme-toggle" class="btn btn-gold" type="button">LIGHT PAPER</button>
     </div>
   </header>
 
@@ -39,7 +36,7 @@
         <div class="field-row inline">
           <label for="sim-seed">SEED</label>
           <div class="seed-wrap">
-            <input id="sim-seed" type="number" value="42" />
+            <input id="sim-seed" type="number" min="0" step="1" value="42" />
             <button id="sim-rand-seed" class="btn btn-sm" type="button" title="Random Seed">&#9856;</button>
           </div>
         </div>
@@ -87,7 +84,7 @@
         <div class="field-row inline">
           <label for="wfc-seed">SEED</label>
           <div class="seed-wrap">
-            <input id="wfc-seed" type="number" value="42" />
+            <input id="wfc-seed" type="number" min="0" step="1" value="42" />
             <button id="wfc-rand-seed" class="btn btn-sm" type="button" title="Random Seed">&#9856;</button>
           </div>
         </div>
@@ -135,39 +132,48 @@
 
       <div class="section-label">OVERLAYS</div>
       <div class="checks-grid">
-        <label class="check-row"><input id="ov-anchors" type="checkbox" checked /><span>ANCHORS</span></label>
-        <label class="check-row"><input id="ov-highlights" type="checkbox" checked /><span>CURSORS</span></label>
-        <label class="check-row"><input id="ov-domains" type="checkbox" checked /><span>WFC PIPS</span></label>
-        <label class="check-row"><input id="ov-autozoom" type="checkbox" checked /><span>AUTO-FIT</span></label>
+        <label id="ov-wrap-anchors" class="check-row"><input id="ov-anchors" type="checkbox" checked /><span>ANCHORS</span></label>
+        <label id="ov-wrap-domains" class="check-row hidden"><input id="ov-domains" type="checkbox" checked /><span>WFC PIPS</span></label>
+        <label id="ov-wrap-highlights" class="check-row"><input id="ov-highlights" type="checkbox" checked /><span>CURSORS</span></label>
+        <label id="ov-wrap-autozoom" class="check-row"><input id="ov-autozoom" type="checkbox" checked /><span>AUTO-FIT</span></label>
       </div>
+      <p id="overlays-empty" class="hint pad-x hidden">Load a trace to configure overlays.</p>
 
       <div class="divider"></div>
 
       <div class="section-label">EXPORTS</div>
       <div class="export-grid">
-        <button id="btn-export-png" class="btn btn-sm" type="button">PNG</button>
-        <button id="btn-export-svg" class="btn btn-sm" type="button">SVG</button>
-        <button id="btn-export-json" class="btn btn-sm" type="button">TRACE JSON</button>
+        <button id="btn-export-png" class="btn btn-sm" type="button" title="Export current timeline frame as PNG">PNG</button>
+        <button id="btn-export-svg" class="btn btn-sm" type="button" title="Export current timeline frame as SVG">SVG</button>
+        <button id="btn-export-json" class="btn btn-sm" type="button" title="Export full v2 trace JSON (all steps, independent of timeline cursor)">FULL JSON</button>
       </div>
-      <p class="hint">Keys: <code>Space</code> Play &middot; <code>&larr;/&rarr;</code> Step &middot; <code>F</code> Fit &middot; <code>R</code> Seed</p>
+      <p class="hint pad-x">PNG &amp; SVG export current frame. Full JSON exports all steps.<br />Keys: <code>Space</code> Play &middot; <code>&larr;/&rarr;</code> Step &middot; <code>F</code> Fit &middot; <code>R</code> Seed</p>
     </aside>
 
     <section class="stage-column">
       <div class="panel canvas-panel">
         <div class="canvas-topbar">
-          <span id="status-badge" class="badge">INITIALIZING WASM...</span>
+          <div class="topbar-left">
+            <span id="status-badge" class="badge">INITIALIZING WASM...</span>
+            <span id="run-status" class="status-pill state-computing">LOADING</span>
+          </div>
           <div class="topbar-right">
             <span id="step-readout" class="mono">STEP 0 / 0</span>
             <button id="btn-fit" class="btn btn-sm" type="button">FIT VIEW</button>
           </div>
         </div>
         <div class="legend-strip">
-          <div class="legend-items">
-            <span class="leg"><i class="sw sw-gold"></i>PLACED</span>
-            <span class="leg"><i class="sw sw-slate"></i>&times; SEALED EMPTY</span>
-            <span class="leg"><i class="sw sw-cyan"></i>PRUNED</span>
-            <span class="leg"><i class="sw sw-red"></i>BACKTRACK</span>
-            <span class="leg"><i class="sw sw-qwirkle"></i>QWIRKLE</span>
+          <div id="legend-sim" class="legend-items">
+            <span class="leg"><i class="sw sw-frame sw-frame-gold"></i>LAST PLACED</span>
+            <span class="leg"><i class="sw-diamond"></i>ANCHOR</span>
+            <span class="leg"><i class="sw sw-qwirkle"></i>QWIRKLE (6)</span>
+          </div>
+          <div id="legend-wfc" class="legend-items hidden">
+            <span class="leg"><i class="sw sw-frame sw-frame-gold"></i>PLACED</span>
+            <span class="leg"><i class="sw sw-sealed">&times;</i>SEALED EMPTY</span>
+            <span class="leg"><i class="sw sw-frame sw-frame-cyan"></i>PRUNED</span>
+            <span class="leg"><i class="sw sw-frame sw-frame-red"></i>BACKTRACK</span>
+            <span class="leg"><i class="sw sw-qwirkle"></i>QWIRKLE (6)</span>
           </div>
           <span id="step-feed" class="step-feed">READY</span>
         </div>
@@ -183,7 +189,7 @@
           <button id="btn-prev" class="btn btn-sm" type="button" title="Step Back">&#9664;</button>
           <button id="btn-play" class="btn btn-gold btn-sm" type="button">PLAY</button>
           <button id="btn-next" class="btn btn-sm" type="button" title="Step Forward">&#9654;</button>
-          <button id="btn-end" class="btn btn-sm" type="button" title="Run to End">&#9197;</button>
+          <button id="btn-end" class="btn btn-sm" type="button" title="Jump to End">&#9197;</button>
           <input id="timeline" class="timeline" type="range" min="0" max="0" value="0" />
           <label class="speed-wrap">
             <span>SPD</span>

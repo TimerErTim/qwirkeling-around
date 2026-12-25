@@ -1,5 +1,31 @@
 import { COLORS_DARK, THEMES, tileColors } from "./palette.js";
 
+export function activeOverlays(state) {
+  if (state.mode === "wfc") {
+    return {
+      anchors: false,
+      domains: Boolean(state.overlays.wfc.domains),
+      highlights: Boolean(state.overlays.wfc.highlights),
+      autoFit: false,
+    };
+  }
+  if (state.mode === "trace") {
+    const isWfc = state.loadedTrace?.generator === "qwirkle_wfc";
+    return {
+      anchors: !isWfc && Boolean(state.overlays.trace.anchors),
+      domains: isWfc && Boolean(state.overlays.trace.domains),
+      highlights: Boolean(state.overlays.trace.highlights),
+      autoFit: !isWfc && Boolean(state.overlays.trace.autoFit),
+    };
+  }
+  return {
+    anchors: Boolean(state.overlays.sim.anchors),
+    domains: false,
+    highlights: Boolean(state.overlays.sim.highlights),
+    autoFit: Boolean(state.overlays.sim.autoFit),
+  };
+}
+
 export function drawShape(ctx, shape, x, y, size, fill, alpha) {
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -54,6 +80,7 @@ export function resizeCanvas(canvas, wrap, ctx) {
   const dpr = window.devicePixelRatio || 1;
   const w = wrap.clientWidth;
   const h = wrap.clientHeight;
+  if (w <= 0 || h <= 0) return { w: 0, h: 0 };
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -63,30 +90,51 @@ export function resizeCanvas(canvas, wrap, ctx) {
 }
 
 export function computeTargetCamera(state, wrap, snap) {
-  const w = wrap.clientWidth || 800;
-  const h = wrap.clientHeight || 560;
-  const b = snap?.bounds || { min_x: -4, max_x: 4, min_y: -4, max_y: 4 };
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  if (w <= 0 || h <= 0) return false;
+  const raw = snap?.bounds;
+  const validBounds = raw
+    && Number.isFinite(raw.min_x)
+    && Number.isFinite(raw.max_x)
+    && Number.isFinite(raw.min_y)
+    && Number.isFinite(raw.max_y)
+    && raw.max_x >= raw.min_x
+    && raw.max_y >= raw.min_y;
+  const b = validBounds ? raw : { min_x: -4, max_x: 4, min_y: -4, max_y: 4 };
   const pad = 1.5;
-  const bw = b.max_x - b.min_x + 1 + pad * 2;
-  const bh = b.max_y - b.min_y + 1 + pad * 2;
+  const bw = Math.max(1, b.max_x - b.min_x + 1 + pad * 2);
+  const bh = Math.max(1, b.max_y - b.min_y + 1 + pad * 2);
   state.cam.targetCx = (b.min_x + b.max_x + 1) * 0.5;
   state.cam.targetCy = (b.min_y + b.max_y + 1) * 0.5;
   state.cam.targetCs = Math.max(4, Math.min(64, Math.min(w / bw, h / bh)));
+  return true;
 }
 
 export function snapCameraImmediate(state, wrap) {
-  computeTargetCamera(state, wrap, state.curSnap);
+  if (!computeTargetCamera(state, wrap, state.curSnap)) return;
   state.cam.cx = state.cam.targetCx;
   state.cam.cy = state.cam.targetCy;
   state.cam.cellSize = state.cam.targetCs;
+  state.cam.lastW = wrap.clientWidth;
+  state.cam.lastH = wrap.clientHeight;
+}
+
+function parseMask(raw) {
+  try {
+    return BigInt(raw ?? 0);
+  } catch {
+    return 0n;
+  }
 }
 
 export function renderPass(ctx, state, snap, mode, w, h, now) {
-  const pal = THEMES[state.theme];
+  const pal = THEMES[state.theme] || THEMES.dark;
+  const ov = activeOverlays(state);
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, w, h);
 
-  const cs = state.cam.cellSize;
+  const cs = Number.isFinite(state.cam.cellSize) && state.cam.cellSize >= 1 ? state.cam.cellSize : 44;
   const toScreen = (gx, gy) => [
     w * 0.5 + (gx - state.cam.cx) * cs,
     h * 0.5 + (gy - state.cam.cy) * cs,
@@ -133,7 +181,7 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
 
   // WFC domains: recessed `x` cells for sealed-empty, dimmed 36-pip unconstrained cells,
   // and full-bright constrained neighbor cells (neutral ink border; cyan reserved for pruned).
-  if (state.showDomains && snap.cell_domains && cs >= 12) {
+  if (ov.domains && snap.cell_domains && cs >= 12) {
     for (const dom of snap.cell_domains) {
       if (dom.coord.x < minGx || dom.coord.x > maxGx || dom.coord.y < minGy || dom.coord.y > maxGy) continue;
       const [ox, oy] = toScreen(dom.coord.x, dom.coord.y);
@@ -167,7 +215,7 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
       const step = (cs - inset * 2) / 6;
       const pip = Math.max(1.2, step * 0.68);
       const po = (step - pip) * 0.5;
-      const mask = BigInt(dom.mask);
+      const mask = parseMask(dom.mask);
       ctx.save();
       ctx.globalAlpha = constrained ? 1.0 : 0.42;
       for (let i = 0; i < 36; i++) {
@@ -183,7 +231,7 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
   }
 
   // Sharp diamond anchors.
-  if (state.showAnchors && snap.anchors && cs >= 10) {
+  if (ov.anchors && snap.anchors && cs >= 10) {
     const r = Math.max(2, cs * 0.13);
     for (const a of snap.anchors) {
       const [ox, oy] = toScreen(a.x, a.y);
@@ -257,7 +305,7 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
   }
 
   // Completed 6-tile Qwirkle celebration frames.
-  if (state.showHighlights && snap.completed_qwirkles) {
+  if (ov.highlights && snap.completed_qwirkles) {
     for (const line of snap.completed_qwirkles) {
       if (!line.length) continue;
       let lx0 = line[0].x, lx1 = line[0].x, ly0 = line[0].y, ly1 = line[0].y;
@@ -278,7 +326,7 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
   }
 
   // Cyan propagation cursors & semantic active-step cursor.
-  if (state.showHighlights && snap.propagated) {
+  if (ov.highlights && snap.propagated) {
     const sw = Math.max(1.6, Math.min(3.0, cs * 0.065));
     for (const p of snap.propagated) {
       const [ox, oy] = toScreen(p.x, p.y);
@@ -289,7 +337,7 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
       ctx.strokeRect(ox + pad, oy + pad, cs - pad * 2, cs - pad * 2);
     }
   }
-  if (state.showHighlights && snap.highlighted) {
+  if (ov.highlights && snap.highlighted) {
     const hiColor = snap.highlight_kind === "sealed_empty"
       ? pal.anchor
       : snap.highlight_kind === "contradiction"
@@ -307,12 +355,21 @@ export function renderPass(ctx, state, snap, mode, w, h, now) {
   }
 }
 
-export function renderFrame(ctx, canvas, wrap, state, wipeHandle, now) {
+export function renderFrame(ctx, canvas, wrap, state, wipeHandle, now, dt) {
   const { w, h } = resizeCanvas(canvas, wrap, ctx);
-  if (state.autoZoom && !state.dragging) {
-    state.cam.cx += (state.cam.targetCx - state.cam.cx) * 0.14;
-    state.cam.cy += (state.cam.targetCy - state.cam.cy) * 0.14;
-    state.cam.cellSize += (state.cam.targetCs - state.cam.cellSize) * 0.14;
+  if (w <= 0 || h <= 0) return;
+
+  const ov = activeOverlays(state);
+  if (ov.autoFit && !state.dragging && state.curSnap) {
+    if (state.cam.lastW !== w || state.cam.lastH !== h) {
+      computeTargetCamera(state, wrap, state.curSnap);
+      state.cam.lastW = w;
+      state.cam.lastH = h;
+    }
+    const k = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 10);
+    state.cam.cx += (state.cam.targetCx - state.cam.cx) * k;
+    state.cam.cy += (state.cam.targetCy - state.cam.cy) * k;
+    state.cam.cellSize += (state.cam.targetCs - state.cam.cellSize) * k;
   }
 
   if (state.wipeEnabled && state.curSnap) {
@@ -344,7 +401,7 @@ export function drawSparkline(svgEl, values, color, theme) {
     const y = h - pad - ((v - min) / (max - min)) * (h - pad * 2);
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
-  const pal = THEMES[theme];
+  const pal = THEMES[theme] || THEMES.dark;
   svgEl.innerHTML = `<polyline points="${pts}" fill="none" stroke="${pal.ink}" stroke-width="4.5" stroke-linejoin="miter"/>` +
     `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="miter"/>`;
 }

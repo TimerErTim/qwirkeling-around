@@ -49,6 +49,7 @@ run = """
 set -euo pipefail
 node --check web/palette.js
 node --check web/render.js
+node --check web/storage.js
 node --check web/trace.js
 node --check web/app.js
 """

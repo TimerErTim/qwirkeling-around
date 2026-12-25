@@ -747,7 +747,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             propagated: self.last_propagated.clone(),
             completed_qwirkles: self.last_completed_qwirkles.clone(),
             cell_domains: Some(self.grid.domain_views()),
-            metrics: self.grid.to_board().structural_metrics(),
+            metrics: self.grid.structural_metrics(),
         }
     }
 
@@ -778,7 +778,7 @@ impl<G: CollapseGuide> WfcGenerator<G> {
             observer.on_event(&event, snap.as_ref());
         }
 
-        let metrics = self.grid.to_board().structural_metrics();
+        let metrics = self.grid.structural_metrics();
         let finish_event = GenerationEvent::RunFinished {
             total_steps: self.step_index,
             total_tiles_placed: self.grid.collapsed_tile_count(),

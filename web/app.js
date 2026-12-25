@@ -1,17 +1,26 @@
-import init, { WasmEngine } from "./pkg/qwirkle_wasm.js";
+import init, { WasmEngine, render_snapshot_svg } from "./pkg/qwirkle_wasm.js";
 import { COLORS_DARK, THEMES } from "./palette.js";
 import {
+  activeOverlays,
   computeTargetCamera,
   drawSparkline,
   renderFrame,
   snapCameraImmediate,
 } from "./render.js";
+import { loadSettings, parseSeed, saveSettings } from "./storage.js";
 import { replayLoadedTrace } from "./trace.js";
+
+const isEmbed = new URLSearchParams(window.location.search).get("embed") === "1";
 
 const state = {
   ready: false,
+  computing: false,
+  genToken: 0,
+  pumpTimer: null,
+  pendingAutoplay: false,
   mode: "sim",          // "sim" | "wfc" | "trace"
   engine: null,
+  metricsSeries: [],
   loadedTrace: null,
   loadedSnapshots: [],
   loadedMetrics: [],
@@ -24,12 +33,15 @@ const state = {
   wipeEnabled: false,
   wipeModeB: "organic-biome",
   wipeFrac: 0.5,
-  showAnchors: true,
-  showHighlights: true,
-  showDomains: true,
-  autoZoom: true,
-  cam: { cx: 0, cy: 0, cellSize: 44, targetCx: 0, targetCy: 0, targetCs: 44 },
+  overlays: {
+    sim: { anchors: true, highlights: true, autoFit: true },
+    wfc: { domains: true, highlights: true },
+    trace: { anchors: true, domains: true, highlights: true, autoFit: true },
+  },
+  manualCamera: false,
+  cam: { cx: 0, cy: 0, cellSize: 44, targetCx: 0, targetCy: 0, targetCs: 44, lastW: 0, lastH: 0 },
   dragging: false,
+  dragMoved: false,
   wiping: false,
   dragStart: { x: 0, y: 0, cx: 0, cy: 0 },
   hoverCell: null,
@@ -44,8 +56,124 @@ const ctx = canvas.getContext("2d");
 const wrap = $("canvas-wrap");
 const wipeHandle = $("wipe-handle");
 
-if (new URLSearchParams(window.location.search).get("embed") === "1") {
+if (isEmbed) {
   document.body.classList.add("embed");
+}
+
+function setRunStatus(text, cls, title = "") {
+  const el = $("run-status");
+  el.textContent = text;
+  el.className = `status-pill ${cls}`;
+  el.title = title;
+}
+
+function disposeEngine() {
+  if (state.pumpTimer != null) {
+    clearTimeout(state.pumpTimer);
+    state.pumpTimer = null;
+  }
+  if (state.engine) {
+    try { state.engine.free(); } catch { /* ignore already-freed handle */ }
+    state.engine = null;
+  }
+}
+
+function persistSettings() {
+  if (isEmbed) return;
+  saveSettings({
+    mode: state.mode === "wfc" ? "wfc" : "sim",
+    sim: {
+      players: parseInt($("sim-players").value, 10),
+      stones: parseInt($("sim-stones").value, 10),
+      seed: parseSeed($("sim-seed").value),
+      tiebreak: $("sim-tiebreak").value === "avoid5" ? "avoid5" : "lex",
+      swap: parseInt($("sim-swap").value, 10),
+    },
+    wfc: {
+      size: parseInt($("wfc-size").value, 10),
+      selection: $("wfc-mode").value === "global" ? "global" : "frontier",
+      guide: $("wfc-guide").value === "uniform" ? "uniform" : "affinity",
+      emptyWeight: parseFloat($("wfc-empty").value),
+      lineBonus: parseFloat($("wfc-bonus").value),
+      seed: parseSeed($("wfc-seed").value),
+      stopFrontier: $("wfc-stop-frontier").checked,
+    },
+    colorMode: state.colorMode,
+    wipeEnabled: state.wipeEnabled,
+    wipeModeB: state.wipeModeB,
+    speed: parseInt($("speed").value, 10),
+    overlays: state.overlays,
+  });
+}
+
+function applySettingsToDom(s) {
+  $("sim-players").value = s.sim.players;
+  $("sim-players-val").textContent = s.sim.players;
+  $("sim-stones").value = s.sim.stones;
+  $("sim-stones-val").textContent = s.sim.stones;
+  $("sim-seed").value = s.sim.seed;
+  $("sim-tiebreak").value = s.sim.tiebreak;
+  $("sim-swap").value = s.sim.swap;
+  $("sim-swap-val").textContent = s.sim.swap;
+
+  $("wfc-size").value = s.wfc.size;
+  $("wfc-size-val").textContent = `${s.wfc.size}\u00d7${s.wfc.size}`;
+  $("wfc-mode").value = s.wfc.selection;
+  $("wfc-guide").value = s.wfc.guide;
+  $("wfc-empty").value = s.wfc.emptyWeight;
+  $("wfc-empty-val").textContent = s.wfc.emptyWeight;
+  $("wfc-bonus").value = s.wfc.lineBonus;
+  $("wfc-bonus-val").textContent = s.wfc.lineBonus;
+  $("wfc-seed").value = s.wfc.seed;
+  $("wfc-stop-frontier").checked = s.wfc.stopFrontier;
+
+  state.colorMode = s.colorMode;
+  document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.cm === s.colorMode));
+
+  state.wipeEnabled = s.wipeEnabled;
+  $("wipe-enable").checked = s.wipeEnabled;
+  $("wipe-controls").classList.toggle("hidden", !s.wipeEnabled);
+  wipeHandle.classList.toggle("hidden", !s.wipeEnabled);
+
+  state.wipeModeB = s.wipeModeB;
+  $("wipe-mode-b").value = s.wipeModeB;
+
+  $("speed").value = s.speed;
+  state.overlays = structuredClone(s.overlays);
+}
+
+function isWfcActiveView() {
+  if (state.mode === "wfc") return true;
+  if (state.mode === "trace") return state.loadedTrace?.generator === "qwirkle_wfc";
+  return false;
+}
+
+function syncModeUI() {
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+  $("params-sim").classList.toggle("hidden", state.mode !== "sim");
+  $("params-wfc").classList.toggle("hidden", state.mode !== "wfc");
+  $("params-trace").classList.toggle("hidden", state.mode !== "trace");
+
+  const hasTrace = Boolean(state.loadedTrace);
+  const wfcView = isWfcActiveView();
+  const showOverlayControls = state.mode !== "trace" || hasTrace;
+
+  $("ov-wrap-anchors").classList.toggle("hidden", !showOverlayControls || wfcView);
+  $("ov-wrap-domains").classList.toggle("hidden", !showOverlayControls || !wfcView);
+  $("ov-wrap-highlights").classList.toggle("hidden", !showOverlayControls);
+  $("ov-wrap-autozoom").classList.toggle("hidden", !showOverlayControls || wfcView);
+  $("overlays-empty").classList.toggle("hidden", showOverlayControls);
+
+  const bucket = state.overlays[state.mode];
+  if (bucket) {
+    if ("anchors" in bucket) $("ov-anchors").checked = Boolean(bucket.anchors);
+    if ("domains" in bucket) $("ov-domains").checked = Boolean(bucket.domains);
+    $("ov-highlights").checked = Boolean(bucket.highlights);
+    if ("autoFit" in bucket) $("ov-autozoom").checked = Boolean(bucket.autoFit);
+  }
+
+  $("legend-sim").classList.toggle("hidden", wfcView);
+  $("legend-wfc").classList.toggle("hidden", !wfcView);
 }
 
 function totalSteps() {
@@ -53,9 +181,55 @@ function totalSteps() {
   return state.engine ? state.engine.len() : 0;
 }
 
+function syncPlaybackUI() {
+  const total = totalSteps();
+  const hasSteps = !state.computing && total > 1;
+  $("timeline").disabled = !hasSteps;
+  $("btn-play").disabled = !hasSteps;
+  $("btn-reset").disabled = !hasSteps || state.cursor <= 0;
+  $("btn-prev").disabled = !hasSteps || state.cursor <= 0;
+  $("btn-next").disabled = !hasSteps || state.cursor >= total - 1;
+  $("btn-end").disabled = !hasSteps || state.cursor >= total - 1;
+
+  if (state.playing) {
+    $("btn-play").textContent = "PAUSE";
+  } else if (hasSteps && state.cursor >= total - 1) {
+    $("btn-play").textContent = "REPLAY";
+  } else {
+    $("btn-play").textContent = "PLAY";
+  }
+}
+
+function syncExportUI() {
+  const canFrame = !state.computing && Boolean(state.curSnap);
+  const canJson = !state.computing && (state.mode === "trace" ? Boolean(state.loadedTrace) : Boolean(state.engine));
+  $("btn-export-png").disabled = !canFrame;
+  $("btn-export-svg").disabled = !canFrame;
+  $("btn-export-json").disabled = !canJson;
+}
+
+function clearTelemetryAndReadout() {
+  $("timeline").max = 0;
+  $("timeline").value = 0;
+  $("step-readout").textContent = "STEP 0 / 0";
+  $("stat-tiles").textContent = "0";
+  $("stat-qwirkles").textContent = "0";
+  $("stat-compact").textContent = "0.00";
+  const wfcView = isWfcActiveView();
+  $("stat-extra-label").textContent = wfcView ? "ENTROPY" : "FRONTIER";
+  $("stat-extra").textContent = wfcView ? "0.00" : "0";
+  for (const id of ["spark-tiles", "spark-qwirkles", "spark-compact", "spark-extra"]) {
+    $(id).innerHTML = "";
+  }
+}
+
 function loadCursor(idx) {
   const total = totalSteps();
-  if (!total) return;
+  if (!total) {
+    syncPlaybackUI();
+    syncExportUI();
+    return;
+  }
   const clamped = Math.max(0, Math.min(total - 1, idx));
   state.cursor = clamped;
   const snap = state.mode === "trace"
@@ -70,13 +244,17 @@ function loadCursor(idx) {
   }
   state.prevTileKeys = nextKeys;
   state.curSnap = snap;
-  if (state.autoZoom && !state.dragging) computeTargetCamera(state, wrap, snap);
+  if (activeOverlays(state).autoFit && !state.dragging) {
+    computeTargetCamera(state, wrap, snap);
+  }
 
   $("timeline").max = Math.max(0, total - 1);
   $("timeline").value = clamped;
   $("step-readout").textContent = `STEP ${clamped} / ${Math.max(0, total - 1)}`;
   updateStepFeed(clamped);
   updateTelemetry();
+  syncPlaybackUI();
+  syncExportUI();
 }
 
 function updateStepFeed(idx) {
@@ -120,23 +298,21 @@ function updateStepFeed(idx) {
 }
 
 function updateTelemetry() {
-  const series = state.mode === "trace"
-    ? state.loadedMetrics
-    : state.engine ? JSON.parse(state.engine.metrics_series_json()) : [];
+  const series = state.mode === "trace" ? state.loadedMetrics : state.metricsSeries;
   const slice = series.slice(0, state.cursor + 1);
   const last = slice[slice.length - 1] || { tiles: 0, qwirkles: 0, compactness: 0, anchors: 0, entropy: 0 };
-  const pal = THEMES[state.theme];
+  const pal = THEMES[state.theme] || THEMES.dark;
   $("stat-tiles").textContent = last.tiles;
   $("stat-qwirkles").textContent = last.qwirkles;
   $("stat-compact").textContent = (last.compactness || 0).toFixed(2);
-  const isWfc = state.mode === "wfc" || (state.mode === "trace" && state.loadedTrace?.generator === "qwirkle_wfc");
-  $("stat-extra-label").textContent = isWfc ? "ENTROPY" : "FRONTIER";
-  $("stat-extra").textContent = isWfc ? (last.entropy || 0).toFixed(2) : (last.anchors || 0);
+  const wfcView = isWfcActiveView();
+  $("stat-extra-label").textContent = wfcView ? "ENTROPY" : "FRONTIER";
+  $("stat-extra").textContent = wfcView ? (last.entropy || 0).toFixed(2) : (last.anchors || 0);
 
   drawSparkline($("spark-tiles"), slice.map((p) => p.tiles), pal.gold, state.theme);
   drawSparkline($("spark-qwirkles"), slice.map((p) => p.qwirkles), "#37B24D", state.theme);
   drawSparkline($("spark-compact"), slice.map((p) => p.compactness || 0), pal.cyan, state.theme);
-  drawSparkline($("spark-extra"), slice.map((p) => isWfc ? (p.entropy || 0) : (p.anchors || 0)), "#FF7A18", state.theme);
+  drawSparkline($("spark-extra"), slice.map((p) => wfcView ? (p.entropy || 0) : (p.anchors || 0)), "#FF7A18", state.theme);
 }
 
 function updateInspector() {
@@ -168,8 +344,9 @@ function updateInspector() {
     return;
   }
   if (dom && !dom.collapsed) {
+    let mask = 0n;
+    try { mask = BigInt(dom.mask ?? 0); } catch { mask = 0n; }
     card.classList.remove("hidden");
-    const mask = BigInt(dom.mask);
     let cells = "";
     for (let i = 0; i < 36; i++) {
       const on = (mask & (1n << BigInt(i))) !== 0n;
@@ -186,57 +363,178 @@ function updateInspector() {
   card.classList.add("hidden");
 }
 
-function forgeSim() {
+function startGeneration(mode, createFn, badgeText) {
   if (!state.ready) return;
+  const token = ++state.genToken;
   state.playing = false;
-  $("btn-play").textContent = "PLAY";
-  state.mode = "sim";
+  state.computing = false;
+  state.mode = mode;
+  state.manualCamera = false;
   state.prevTileKeys.clear();
   state.tileBirth.clear();
+  state.metricsSeries = [];
+  state.curSnap = null;
+  disposeEngine();
+  syncModeUI();
+  clearTelemetryAndReadout();
+  $("status-badge").textContent = badgeText;
+
+  let engine;
+  try {
+    engine = createFn();
+  } catch (err) {
+    console.error("Failed to create engine:", err);
+    setRunStatus("ERROR", "state-failed", err?.message || String(err));
+    $("step-feed").textContent = `ERR: ${err?.message || err}`;
+    syncPlaybackUI();
+    syncExportUI();
+    return;
+  }
+
+  state.engine = engine;
+  state.computing = true;
+  setRunStatus("COMPUTING", "state-computing");
+  $("step-feed").textContent = "PRECOMPUTING FULL TIMELINE...";
+  syncPlaybackUI();
+  syncExportUI();
+
+  const batch = mode === "wfc" ? 32 : 8;
+  const pump = () => {
+    if (token !== state.genToken || !state.engine) return;
+    try {
+      const start = performance.now();
+      while (!state.engine.is_finished() && performance.now() - start < 12) {
+        state.engine.step_many(batch);
+      }
+      const stepsDone = Math.max(0, state.engine.len() - 1);
+      if (!state.engine.is_finished()) {
+        setRunStatus(`COMPUTING · ${stepsDone}`, "state-computing");
+        $("step-readout").textContent = `STEP 0 / ${stepsDone}`;
+        state.pumpTimer = setTimeout(pump, 0);
+        return;
+      }
+
+      state.pumpTimer = null;
+      state.computing = false;
+      state.metricsSeries = JSON.parse(state.engine.metrics_series_json());
+
+      const kind = state.engine.status_kind();
+      const reason = state.engine.status_reason();
+      if (kind === "completed") {
+        setRunStatus("COMPLETE", "state-complete");
+      } else if (kind === "max_steps_reached") {
+        setRunStatus("MAX STEPS", "state-warn");
+      } else if (kind === "failed") {
+        setRunStatus("FAILED", "state-failed", reason);
+      } else {
+        setRunStatus("STOPPED", "state-warn");
+      }
+
+      const total = totalSteps();
+      if (state.pendingAutoplay && total > 1) {
+        state.pendingAutoplay = false;
+        loadCursor(0);
+        snapCameraImmediate(state, wrap);
+        state.playing = true;
+        syncPlaybackUI();
+      } else {
+        state.pendingAutoplay = false;
+        loadCursor(Math.min(1, total - 1));
+        snapCameraImmediate(state, wrap);
+      }
+      if (kind === "failed" && reason) {
+        $("step-feed").textContent = `FAILED: ${reason}`;
+      }
+    } catch (err) {
+      console.error("Generation error:", err);
+      state.pumpTimer = null;
+      state.computing = false;
+      state.pendingAutoplay = false;
+      disposeEngine();
+      setRunStatus("FAILED", "state-failed", err?.message || String(err));
+      $("step-feed").textContent = `ERR: ${err?.message || err}`;
+      syncPlaybackUI();
+      syncExportUI();
+    }
+  };
+
+  state.pumpTimer = setTimeout(pump, 0);
+}
+
+function forgeSim() {
   const players = parseInt($("sim-players").value, 10);
   const stones = parseInt($("sim-stones").value, 10);
-  const seed = BigInt($("sim-seed").value || "42");
+  const seedStr = parseSeed($("sim-seed").value);
+  $("sim-seed").value = seedStr;
+  const seed = BigInt(seedStr);
   const swap = parseInt($("sim-swap").value, 10);
   const avoid5 = $("sim-tiebreak").value === "avoid5";
-  state.engine = WasmEngine.new_sim(players, seed, stones, swap, avoid5);
-  state.engine.step_many(1);
-  loadCursor(state.engine.len() - 1);
-  snapCameraImmediate(state, wrap);
-  $("status-badge").textContent = `SOLVER // ${players}P SEED ${seed}`;
+  startGeneration(
+    "sim",
+    () => WasmEngine.new_sim(players, seed, stones, swap, avoid5),
+    `SOLVER // ${players}P SEED ${seedStr}`,
+  );
 }
 
 function forgeWfc() {
-  if (!state.ready) return;
-  state.playing = false;
-  $("btn-play").textContent = "PLAY";
-  state.mode = "wfc";
-  state.prevTileKeys.clear();
-  state.tileBirth.clear();
   const sz = parseInt($("wfc-size").value, 10);
   const frontier = $("wfc-mode").value === "frontier";
   const affinity = $("wfc-guide").value === "affinity";
   const ew = parseFloat($("wfc-empty").value);
   const lb = parseFloat($("wfc-bonus").value);
-  const seed = BigInt($("wfc-seed").value || "42");
+  const seedStr = parseSeed($("wfc-seed").value);
+  $("wfc-seed").value = seedStr;
+  const seed = BigInt(seedStr);
   const stopF = $("wfc-stop-frontier").checked;
-  state.engine = WasmEngine.new_wfc(sz, sz, seed, ew, frontier, affinity, lb, stopF);
-  state.engine.step_many(1);
-  loadCursor(state.engine.len() - 1);
-  snapCameraImmediate(state, wrap);
-  $("status-badge").textContent = `WFC // ${sz}x${sz} ${affinity ? "AFFINITY" : "UNIFORM"}`;
+  startGeneration(
+    "wfc",
+    () => WasmEngine.new_wfc(sz, sz, seed, ew, frontier, affinity, lb, stopF),
+    `WFC // ${sz}x${sz} ${affinity ? "AFFINITY" : "UNIFORM"}`,
+  );
 }
 
 function loadTrace(trace) {
+  state.genToken++;
+  disposeEngine();
+  state.computing = false;
   state.playing = false;
-  $("btn-play").textContent = "PLAY";
   state.mode = "trace";
+  state.manualCamera = false;
+  state.prevTileKeys.clear();
+  state.tileBirth.clear();
   state.loadedTrace = trace;
   const result = replayLoadedTrace(trace);
   state.loadedSnapshots = result.snapshots;
   state.loadedMetrics = result.metrics;
-  loadCursor(state.loadedSnapshots.length - 1);
-  snapCameraImmediate(state, wrap);
+  syncModeUI();
+  setRunStatus("COMPLETE", "state-complete");
   $("status-badge").textContent = result.label;
+  loadCursor(Math.max(0, state.loadedSnapshots.length - 1));
+  snapCameraImmediate(state, wrap);
+}
+
+function enterTraceTab() {
+  state.genToken++;
+  disposeEngine();
+  state.computing = false;
+  state.playing = false;
+  state.mode = "trace";
+  state.manualCamera = false;
+  syncModeUI();
+  if (state.loadedTrace && state.loadedSnapshots.length > 0) {
+    setRunStatus("COMPLETE", "state-complete");
+    $("status-badge").textContent = `TRACE // ${state.loadedTrace.generator} v${state.loadedTrace.format_version}`;
+    loadCursor(Math.min(state.cursor, state.loadedSnapshots.length - 1));
+    snapCameraImmediate(state, wrap);
+  } else {
+    state.curSnap = null;
+    clearTelemetryAndReadout();
+    setRunStatus("NO TRACE", "state-empty");
+    $("status-badge").textContent = "TRACE // DROP JSON";
+    $("step-feed").textContent = "DROP OR CHOOSE A v2 TRACE JSON FILE";
+    syncPlaybackUI();
+    syncExportUI();
+  }
 }
 
 function downloadBlob(content, filename, type) {
@@ -247,29 +545,35 @@ function downloadBlob(content, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function applySystemTheme(override) {
+  const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+  const next = override === "light" || override === "dark" ? override : (prefersLight ? "light" : "dark");
+  state.theme = next;
+  document.documentElement.dataset.theme = next;
+  if (state.curSnap) updateTelemetry();
+}
+
 function wireEvents() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
       const m = btn.dataset.mode;
-      $("params-sim").classList.toggle("hidden", m !== "sim");
-      $("params-wfc").classList.toggle("hidden", m !== "wfc");
-      $("params-trace").classList.toggle("hidden", m !== "trace");
-      if (m === "sim") forgeSim();
-      if (m === "wfc") forgeWfc();
+      if (m === "sim") {
+        forgeSim();
+        persistSettings();
+      } else if (m === "wfc") {
+        forgeWfc();
+        persistSettings();
+      } else {
+        enterTraceTab();
+      }
     });
   });
 
-  $("theme-toggle").addEventListener("click", () => {
-    state.theme = state.theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = state.theme;
-    $("theme-toggle").textContent = state.theme === "dark" ? "LIGHT PAPER" : "DARK SLATE";
-    updateTelemetry();
-  });
-
   const bindVal = (id, outId, fmt = (v) => v) => {
-    $(id).addEventListener("input", () => { $(outId).textContent = fmt($(id).value); });
+    $(id).addEventListener("input", () => {
+      $(outId).textContent = fmt($(id).value);
+      persistSettings();
+    });
   };
   bindVal("sim-players", "sim-players-val");
   bindVal("sim-stones", "sim-stones-val");
@@ -278,16 +582,29 @@ function wireEvents() {
   bindVal("wfc-empty", "wfc-empty-val");
   bindVal("wfc-bonus", "wfc-bonus-val");
 
-  $("sim-rand-seed").addEventListener("click", () => { $("sim-seed").value = Math.floor(Math.random() * 100000); forgeSim(); });
-  $("wfc-rand-seed").addEventListener("click", () => { $("wfc-seed").value = Math.floor(Math.random() * 100000); forgeWfc(); });
-  $("btn-gen-sim").addEventListener("click", forgeSim);
-  $("btn-gen-wfc").addEventListener("click", forgeWfc);
+  for (const id of ["sim-seed", "sim-tiebreak", "wfc-mode", "wfc-guide", "wfc-seed", "wfc-stop-frontier", "speed"]) {
+    $(id).addEventListener("change", persistSettings);
+  }
+
+  $("sim-rand-seed").addEventListener("click", () => {
+    $("sim-seed").value = Math.floor(Math.random() * 100000);
+    persistSettings();
+    forgeSim();
+  });
+  $("wfc-rand-seed").addEventListener("click", () => {
+    $("wfc-seed").value = Math.floor(Math.random() * 100000);
+    persistSettings();
+    forgeWfc();
+  });
+  $("btn-gen-sim").addEventListener("click", () => { persistSettings(); forgeSim(); });
+  $("btn-gen-wfc").addEventListener("click", () => { persistSettings(); forgeWfc(); });
 
   document.querySelectorAll(".chip").forEach((c) => {
     c.addEventListener("click", () => {
       document.querySelectorAll(".chip").forEach((x) => x.classList.remove("active"));
       c.classList.add("active");
       state.colorMode = c.dataset.cm;
+      persistSettings();
     });
   });
 
@@ -295,51 +612,109 @@ function wireEvents() {
     state.wipeEnabled = e.target.checked;
     $("wipe-controls").classList.toggle("hidden", !state.wipeEnabled);
     wipeHandle.classList.toggle("hidden", !state.wipeEnabled);
+    persistSettings();
   });
-  $("wipe-mode-b").addEventListener("change", (e) => { state.wipeModeB = e.target.value; });
-  $("ov-anchors").addEventListener("change", (e) => { state.showAnchors = e.target.checked; });
-  $("ov-highlights").addEventListener("change", (e) => { state.showHighlights = e.target.checked; });
-  $("ov-domains").addEventListener("change", (e) => { state.showDomains = e.target.checked; });
-  $("ov-autozoom").addEventListener("change", (e) => { state.autoZoom = e.target.checked; });
+  $("wipe-mode-b").addEventListener("change", (e) => {
+    state.wipeModeB = e.target.value;
+    persistSettings();
+  });
 
-  $("btn-fit").addEventListener("click", () => snapCameraImmediate(state, wrap));
-  $("btn-reset").addEventListener("click", () => { state.playing = false; $("btn-play").textContent = "PLAY"; loadCursor(0); });
-  $("btn-prev").addEventListener("click", () => { state.playing = false; $("btn-play").textContent = "PLAY"; loadCursor(state.cursor - 1); });
+  $("ov-anchors").addEventListener("change", (e) => {
+    const bucket = state.overlays[state.mode];
+    if (bucket && "anchors" in bucket) {
+      bucket.anchors = e.target.checked;
+      persistSettings();
+    }
+  });
+  $("ov-domains").addEventListener("change", (e) => {
+    const bucket = state.overlays[state.mode];
+    if (bucket && "domains" in bucket) {
+      bucket.domains = e.target.checked;
+      persistSettings();
+    }
+  });
+  $("ov-highlights").addEventListener("change", (e) => {
+    const bucket = state.overlays[state.mode];
+    if (bucket) {
+      bucket.highlights = e.target.checked;
+      persistSettings();
+    }
+  });
+  $("ov-autozoom").addEventListener("change", (e) => {
+    const bucket = state.overlays[state.mode];
+    if (bucket && "autoFit" in bucket) {
+      bucket.autoFit = e.target.checked;
+      if (e.target.checked && state.curSnap) {
+        state.manualCamera = false;
+        computeTargetCamera(state, wrap, state.curSnap);
+      }
+      persistSettings();
+    }
+  });
+
+  $("btn-fit").addEventListener("click", () => {
+    state.manualCamera = false;
+    snapCameraImmediate(state, wrap);
+  });
+  $("btn-reset").addEventListener("click", () => {
+    if (state.computing) return;
+    state.playing = false;
+    loadCursor(0);
+  });
+  $("btn-prev").addEventListener("click", () => {
+    if (state.computing) return;
+    state.playing = false;
+    loadCursor(state.cursor - 1);
+  });
   $("btn-next").addEventListener("click", () => {
-    if (state.mode !== "trace" && state.engine && state.cursor >= state.engine.len() - 1) state.engine.step();
+    if (state.computing) return;
+    state.playing = false;
     loadCursor(state.cursor + 1);
   });
   $("btn-end").addEventListener("click", () => {
+    if (state.computing) return;
     state.playing = false;
-    $("btn-play").textContent = "PLAY";
-    if (state.mode !== "trace" && state.engine) {
-      while (!state.engine.is_finished()) state.engine.step_many(64);
-    }
     loadCursor(totalSteps() - 1);
     snapCameraImmediate(state, wrap);
   });
   $("btn-play").addEventListener("click", () => {
-    state.playing = !state.playing;
-    $("btn-play").textContent = state.playing ? "PAUSE" : "PLAY";
+    const total = totalSteps();
+    if (state.computing || total <= 1) return;
+    if (state.playing) {
+      state.playing = false;
+    } else {
+      if (state.cursor >= total - 1) loadCursor(0);
+      state.playing = true;
+    }
+    syncPlaybackUI();
   });
   $("timeline").addEventListener("input", (e) => {
+    if (state.computing) return;
     state.playing = false;
-    $("btn-play").textContent = "PLAY";
     loadCursor(parseInt(e.target.value, 10));
   });
 
   // Exports.
   $("btn-export-png").addEventListener("click", () => {
+    if (state.computing || !state.curSnap) return;
     canvas.toBlob((blob) => { if (blob) downloadBlob(blob, `qwirkle_${state.mode}_${state.cursor}.png`, "image/png"); });
   });
   $("btn-export-svg").addEventListener("click", () => {
-    if (state.engine && state.mode !== "trace") {
-      const svg = state.engine.export_svg(state.cursor, state.colorMode, state.theme, state.showAnchors, state.showDomains);
+    if (state.computing || !state.curSnap) return;
+    const ov = activeOverlays(state);
+    try {
+      const svg = state.mode === "trace"
+        ? render_snapshot_svg(JSON.stringify(state.curSnap), state.colorMode, state.theme, ov.anchors, ov.domains, ov.highlights)
+        : state.engine.export_svg(state.cursor, state.colorMode, state.theme, ov.anchors, ov.domains, ov.highlights);
       downloadBlob(svg, `qwirkle_${state.mode}_${state.cursor}.svg`, "image/svg+xml");
+    } catch (err) {
+      console.error("SVG export failed:", err);
+      $("step-feed").textContent = `SVG ERR: ${err?.message || err}`;
     }
   });
   $("btn-export-json").addEventListener("click", () => {
-    if (state.engine && state.mode !== "trace") {
+    if (state.computing) return;
+    if (state.mode !== "trace" && state.engine) {
       downloadBlob(state.engine.export_trace_json(), `qwirkle_${state.mode}_trace_v2.json`, "application/json");
     } else if (state.loadedTrace) {
       downloadBlob(JSON.stringify(state.loadedTrace, null, 2), "qwirkle_trace_v2.json", "application/json");
@@ -354,7 +729,9 @@ function wireEvents() {
       const trace = JSON.parse(await file.text());
       loadTrace(trace);
     } catch (err) {
+      setRunStatus("FAILED", "state-failed", err?.message || String(err));
       $("status-badge").textContent = `ERR: ${err.message}`;
+      $("step-feed").textContent = `TRACE ERR: ${err.message}`;
     }
   };
   $("trace-file").addEventListener("change", (e) => handleFile(e.target.files[0]));
@@ -370,6 +747,7 @@ function wireEvents() {
   });
   wrap.addEventListener("pointerdown", (e) => {
     state.dragging = true;
+    state.dragMoved = false;
     state.dragStart = { x: e.clientX, y: e.clientY, cx: state.cam.cx, cy: state.cam.cy };
     wrap.setPointerCapture(e.pointerId);
   });
@@ -380,10 +758,19 @@ function wireEvents() {
       return;
     }
     if (state.dragging) {
-      state.autoZoom = false;
-      $("ov-autozoom").checked = false;
-      state.cam.cx = state.dragStart.cx - (e.clientX - state.dragStart.x) / state.cam.cellSize;
-      state.cam.cy = state.dragStart.cy - (e.clientY - state.dragStart.y) / state.cam.cellSize;
+      const dx = e.clientX - state.dragStart.x;
+      const dy = e.clientY - state.dragStart.y;
+      if (!state.dragMoved && Math.hypot(dx, dy) < 4) return;
+      state.dragMoved = true;
+      state.manualCamera = true;
+      const bucket = state.overlays[state.mode];
+      if (bucket && "autoFit" in bucket && bucket.autoFit) {
+        bucket.autoFit = false;
+        $("ov-autozoom").checked = false;
+        persistSettings();
+      }
+      state.cam.cx = state.dragStart.cx - dx / state.cam.cellSize;
+      state.cam.cy = state.dragStart.cy - dy / state.cam.cellSize;
       state.cam.targetCx = state.cam.cx;
       state.cam.targetCy = state.cam.cy;
       return;
@@ -392,87 +779,83 @@ function wireEvents() {
     const gy = Math.floor(state.cam.cy + (e.clientY - rect.top - rect.height * 0.5) / state.cam.cellSize);
     state.hoverCell = { x: gx, y: gy };
   });
-  wrap.addEventListener("pointerup", () => { state.dragging = false; state.wiping = false; });
+  wrap.addEventListener("pointerup", () => { state.dragging = false; state.dragMoved = false; state.wiping = false; });
   wrap.addEventListener("pointerleave", () => { state.hoverCell = null; });
   wrap.addEventListener("wheel", (e) => {
     e.preventDefault();
-    state.autoZoom = false;
-    $("ov-autozoom").checked = false;
+    state.manualCamera = true;
+    const bucket = state.overlays[state.mode];
+    if (bucket && "autoFit" in bucket && bucket.autoFit) {
+      bucket.autoFit = false;
+      $("ov-autozoom").checked = false;
+      persistSettings();
+    }
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
     state.cam.cellSize = Math.max(4, Math.min(96, state.cam.cellSize * factor));
     state.cam.targetCs = state.cam.cellSize;
   }, { passive: false });
+
+  window.addEventListener("resize", () => {
+    if (!state.curSnap) return;
+    if (activeOverlays(state).autoFit || (isWfcActiveView() && !state.manualCamera)) {
+      computeTargetCamera(state, wrap, state.curSnap);
+      if (isWfcActiveView()) snapCameraImmediate(state, wrap);
+    }
+  });
 }
 
 function tick(ts) {
-  const dt = state.lastTs ? Math.min(0.1, (ts - state.lastTs) / 1000) : 0;
-  state.lastTs = ts;
-  if (state.playing) {
-    const rate = parseInt($("speed").value, 10);
-    state.accum += dt * rate;
-    const steps = Math.floor(state.accum);
-    if (steps >= 1) {
-      state.accum -= steps;
-      if (state.mode === "trace") {
-        if (state.cursor + 1 >= state.loadedSnapshots.length) {
+  try {
+    const dt = state.lastTs ? Math.min(0.1, (ts - state.lastTs) / 1000) : 0.016;
+    state.lastTs = ts;
+    if (state.playing && !state.computing) {
+      const rate = parseInt($("speed").value, 10);
+      state.accum += dt * rate;
+      const steps = Math.floor(state.accum);
+      if (steps >= 1) {
+        state.accum -= steps;
+        const total = totalSteps();
+        if (state.cursor + 1 >= total) {
           state.playing = false;
-          $("btn-play").textContent = "PLAY";
+          syncPlaybackUI();
         } else {
-          loadCursor(state.cursor + steps);
-        }
-      } else if (state.engine) {
-        if (state.cursor + 1 < state.engine.len()) {
-          loadCursor(state.cursor + steps);
-        } else if (!state.engine.is_finished()) {
-          state.engine.step_many(steps);
-          loadCursor(state.engine.len() - 1);
-        } else {
-          state.playing = false;
-          $("btn-play").textContent = "PLAY";
+          loadCursor(Math.min(total - 1, state.cursor + steps));
         }
       }
     }
+    renderFrame(ctx, canvas, wrap, state, wipeHandle, ts, dt);
+    updateInspector();
+  } catch (err) {
+    console.error("Render loop error:", err);
+    state.playing = false;
+    setRunStatus("ERROR", "state-failed", err?.message || String(err));
+    $("step-feed").textContent = `RENDER ERR: ${err?.message || err}`;
+    syncPlaybackUI();
+  } finally {
+    requestAnimationFrame(tick);
   }
-  renderFrame(ctx, canvas, wrap, state, wipeHandle, ts);
-  updateInspector();
-  requestAnimationFrame(tick);
 }
 
 async function boot() {
-  wireEvents();
-  window.addEventListener("keydown", (e) => {
-    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
-    if (e.code === "Space") {
-      e.preventDefault();
-      $("btn-play").click();
-    } else if (e.code === "ArrowRight") {
-      e.preventDefault();
-      $("btn-next").click();
-    } else if (e.code === "ArrowLeft") {
-      e.preventDefault();
-      $("btn-prev").click();
-    } else if (e.key === "f" || e.key === "F") {
-      $("btn-fit").click();
-    } else if (e.key === "r" || e.key === "R") {
-      if (state.mode === "wfc") $("wfc-rand-seed").click();
-      else $("sim-rand-seed").click();
-    }
-  });
-
   const params = new URLSearchParams(window.location.search);
-  if (params.get("theme") === "light") {
-    state.theme = "light";
-    document.documentElement.dataset.theme = "light";
-    $("theme-toggle").textContent = "DARK SLATE";
+  const urlTheme = params.get("theme");
+  applySystemTheme(urlTheme);
+  if (!urlTheme && window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applySystemTheme(null));
   }
+
+  const settings = loadSettings();
+  applySettingsToDom(settings);
+
   const colorParam = params.get("color");
   if (colorParam && ["qwirkle", "age-heatmap", "player-territory", "organic-biome"].includes(colorParam)) {
     state.colorMode = colorParam;
     document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.cm === colorParam));
   }
   if (params.has("seed")) {
-    $("sim-seed").value = params.get("seed");
-    $("wfc-seed").value = params.get("seed");
+    const s = parseSeed(params.get("seed"));
+    $("sim-seed").value = s;
+    $("wfc-seed").value = s;
   }
   if (params.has("players")) {
     $("sim-players").value = params.get("players");
@@ -491,21 +874,53 @@ async function boot() {
     $("wfc-guide").value = params.get("guide");
   }
 
-  await init();
-  state.ready = true;
-  if (params.get("mode") === "wfc") {
-    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.mode === "wfc"));
-    $("params-sim").classList.add("hidden");
-    $("params-wfc").classList.remove("hidden");
-    forgeWfc();
-  } else {
-    forgeSim();
+  wireEvents();
+  window.addEventListener("keydown", (e) => {
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      $("btn-play").click();
+    } else if (e.code === "ArrowRight") {
+      e.preventDefault();
+      $("btn-next").click();
+    } else if (e.code === "ArrowLeft") {
+      e.preventDefault();
+      $("btn-prev").click();
+    } else if (e.key === "f" || e.key === "F") {
+      $("btn-fit").click();
+    } else if (e.key === "r" || e.key === "R") {
+      if (state.mode === "wfc") $("wfc-rand-seed").click();
+      else if (state.mode === "sim") $("sim-rand-seed").click();
+    }
+  });
+
+  state.pendingAutoplay = params.get("autoplay") === "1";
+  const initialMode = params.get("mode") === "wfc"
+    ? "wfc"
+    : params.get("mode") === "sim"
+      ? "sim"
+      : settings.mode;
+  state.mode = initialMode;
+  syncModeUI();
+  syncPlaybackUI();
+  syncExportUI();
+
+  try {
+    await init();
+    state.ready = true;
+    if (initialMode === "wfc") {
+      forgeWfc();
+    } else {
+      forgeSim();
+    }
+  } catch (err) {
+    console.error("WASM init failed:", err);
+    setRunStatus("FAILED", "state-failed", err?.message || String(err));
+    $("status-badge").textContent = "WASM INIT FAILED";
+    $("step-feed").textContent = `ERR: ${err?.message || err}`;
+  } finally {
+    requestAnimationFrame(tick);
   }
-  if (params.get("autoplay") === "1") {
-    state.playing = true;
-    $("btn-play").textContent = "PAUSE";
-  }
-  requestAnimationFrame(tick);
 }
 
 boot();
