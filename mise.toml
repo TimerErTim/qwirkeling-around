@@ -210,3 +210,9 @@ description = "Run the controlled swap-threshold strategy experiment and write c
 dir = "{{ config_root }}"
 raw_args = true
 run = 'cargo run --release -p qwirkle-cli --bin swap_experiment -- "$@"'
+
+[tasks."video:assets"]
+description = "Render transparent VP9 WebM animation pack for video editing into out/video_assets"
+dir = "{{ config_root }}"
+raw_args = true
+run = 'cargo run --release -p qwirkle-cli --bin video_assets -- "$@"'

@@ -83,6 +83,9 @@ mise run stresstest
 
 # Sample smooth-follow timelapse & 4-mode wipe MP4s (requires ffmpeg)
 mise run video:demo
+
+# Render 41 transparent VP9-alpha (.webm) video assets for Kdenlive (see docs/video_assets.md)
+mise run video:assets
 ```
 
 ---
@@ -95,7 +98,7 @@ mise run video:demo
 | `crates/qwirkle-wfc` | Fixed-bounds `WfcGrid`, `UniformGuide`/`AffinityGuide`, sound line/bridge propagation, lossless `domain_deltas`, backtracking |
 | `crates/qwirkle-render` | Neobrutalist SVG & optional `tiny-skia` PNG backends, shared shape/symbol layout, 4 color modes, cameras, `wipe`, `compare`, `chart` |
 | `crates/qwirkle-wasm` | Zero-`rayon` WASM bindings with stride-32 keyframed WFC replay for browser scrubbing & SVG/JSON export |
-| `crates/qwirkle-cli` | `qwirkle` CLI (`sim`, `wfc`, `render`, `wipe`, `compare`, `chart`) + `swap_experiment` binary |
+| `crates/qwirkle-cli` | `qwirkle` CLI (`sim`, `wfc`, `render`, `wipe`, `compare`, `chart`), `swap_experiment`, and `video_assets` transparent WebM generator ([`docs/video_assets.md`](docs/video_assets.md)) |
 | `web/` | Zero-bundler ES module interactive viewer deployed via `.github/workflows/main.yml` |
 
 See [`CONTEXT.md`](CONTEXT.md) for visual direction, Motion Canvas v2 trace schema, and the roadmap (`qwirkle-nn`, `qwirkle-rl`).

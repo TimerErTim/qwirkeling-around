@@ -11,6 +11,10 @@ path = "src/main.rs"
 name = "swap_experiment"
 path = "src/bin/swap_experiment.rs"
 
+[[bin]]
+name = "video_assets"
+path = "src/bin/video_assets/main.rs"
+
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
@@ -20,3 +24,5 @@ qwirkle-wfc = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tiny-skia = { workspace = true }
+ttf-parser = { workspace = true }
