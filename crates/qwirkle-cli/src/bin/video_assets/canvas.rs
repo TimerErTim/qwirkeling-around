@@ -794,13 +794,13 @@ pub fn render_history_animated(
     }
 }
 
-/// Composites a transparent premultiplied pixmap over a subtle checkerboard for preview PNG inspection.
+/// Composites a transparent premultiplied pixmap over a warm tavern checkerboard for preview inspection.
 pub fn composite_checkerboard(src: &Pixmap, tile_px: u32) -> Pixmap {
     let w = src.width();
     let h = src.height();
     let mut out = Pixmap::new(w, h).expect("valid preview pixmap");
-    let c0 = [58u8, 53, 47, 255]; // warm dark tavern checkerboard A
-    let c1 = [41u8, 37, 33, 255]; // warm dark tavern checkerboard B
+    let c0 = [78u8, 66, 56, 255];
+    let c1 = [54u8, 46, 39, 255];
     let dst = out.data_mut();
     let s = src.data();
     for y in 0..h {
@@ -819,6 +819,89 @@ pub fn composite_checkerboard(src: &Pixmap, tile_px: u32) -> Pixmap {
         }
     }
     out
+}
+
+/// High-contrast floating text with thick pitch-ink outline + hard offset shadow for alpha video.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_outlined_text(
+    pm: &mut Pixmap,
+    fonts: &FontSet,
+    kind: FontKind,
+    size_px: f32,
+    letter_spacing: f32,
+    x: f32,
+    baseline_y: f32,
+    align: TextAlign,
+    text: &str,
+    fill: Rgb,
+    alpha: f32,
+) {
+    let outline_w = (size_px * 0.22).clamp(3.0, 6.5);
+    let sh_off = (size_px * 0.08).clamp(2.0, 4.0);
+    fonts.draw_text(
+        pm,
+        kind,
+        size_px,
+        letter_spacing,
+        x,
+        baseline_y,
+        align,
+        text,
+        fill,
+        alpha,
+        Some((PAL.ink, outline_w)),
+        Some((PAL.shadow, sh_off, sh_off)),
+    );
+}
+
+/// Draws a crisp ink-outlined horizontal or vertical bar directly on transparent alpha.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_outlined_rect_bar(
+    pm: &mut Pixmap,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    fill: Rgb,
+    border_w: f32,
+    alpha: f32,
+) {
+    draw_panel_shadow(pm, x, y, w, h, fill, None, 2.5, border_w, alpha);
+}
+
+/// Draws an ink-outlined line segment so floating chart axes stay crisp over any video backdrop.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_outlined_line(
+    pm: &mut Pixmap,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    color: Rgb,
+    width: f32,
+    alpha: f32,
+) {
+    if alpha <= 0.004 {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(x0, y0);
+    pb.line_to(x1, y1);
+    if let Some(path) = pb.finish() {
+        let id = Transform::identity();
+        let s_ink = Stroke {
+            width: width + 3.0,
+            line_cap: LineCap::Square,
+            ..Stroke::default()
+        };
+        let s_col = Stroke {
+            width,
+            line_cap: LineCap::Square,
+            ..Stroke::default()
+        };
+        pm.stroke_path(&path, &fill_paint(PAL.ink, alpha), &s_ink, id, None);
+        pm.stroke_path(&path, &fill_paint(color, alpha), &s_col, id, None);
+    }
 }
 
 /// Smoothly fills a vertical gradient bar (used for Age Heatmap colorbar).
@@ -845,32 +928,30 @@ pub fn draw_heatmap_colorbar(
             pm.fill_rect(rect, &fill_paint(col, alpha), id, None);
         }
     }
-    fonts.draw_text(
+    draw_outlined_text(
         pm,
+        fonts,
         FontKind::MonoBold,
         15.0,
         0.8,
         x + w * 0.5,
-        y - 10.0,
+        y - 12.0,
         TextAlign::Center,
         "EARLY",
         PAL.text_primary,
         alpha,
-        Some((PAL.ink, 3.0)),
-        None,
     );
-    fonts.draw_text(
+    draw_outlined_text(
         pm,
+        fonts,
         FontKind::MonoBold,
         15.0,
         0.8,
         x + w * 0.5,
-        y + h + 22.0,
+        y + h + 24.0,
         TextAlign::Center,
         "LATE",
         PAL.text_primary,
         alpha,
-        Some((PAL.ink, 3.0)),
-        None,
     );
 }

@@ -1,7 +1,8 @@
 //! Chapter 02: Pattern emergence, bit-packing, anchors, cross-checks, and scaled solver runs.
+//! All elements float directly on pure transparent alpha with minimal crisp labels.
 
 use qwirkle_core::{
-    Bounds, Color, Coord, GenerationEvent, PlacedTile, QwirkleSim, Shape, SimConfig, Tile,
+    Board, Bounds, Color, Coord, GenerationEvent, PlacedTile, QwirkleSim, Shape, SimConfig, Tile,
     TileMask, TurnAction,
 };
 use qwirkle_render::RenderColorMode;
@@ -11,8 +12,8 @@ use qwirkle_render::raster::fill_paint;
 
 use crate::canvas::{
     Camera, PAL, draw_arrow, draw_badge, draw_badge_centered, draw_cursor_frame,
-    draw_diamond_anchor, draw_heatmap_colorbar, draw_panel, draw_qwirkle_rail_line, draw_tile_anim,
-    render_history_animated,
+    draw_diamond_anchor, draw_heatmap_colorbar, draw_outlined_text, draw_panel, draw_qwirkle_rail,
+    draw_qwirkle_rail_line, draw_tile_anim, render_history_animated,
 };
 use crate::easing::{clamp01, ease_in_out_cubic, ease_out_cubic, lerp, seg, spring_pop};
 use crate::encoder::ClipSpec;
@@ -26,7 +27,6 @@ pub struct SimTurnFrame {
     qwirkle_lines: Vec<Vec<Coord>>,
     placed_coords: Vec<Coord>,
     bounds: Bounds,
-    pub compactness: f64,
 }
 
 pub struct PrecomputedSim {
@@ -67,7 +67,6 @@ impl PrecomputedSim {
                     .board()
                     .bounds()
                     .unwrap_or(Bounds::single(Coord::new(0, 0)));
-                let m = sim.board().structural_metrics();
                 turns.push(SimTurnFrame {
                     tiles_len,
                     placed_start: tiles_len.saturating_sub(placed_len),
@@ -75,7 +74,6 @@ impl PrecomputedSim {
                     qwirkle_lines,
                     placed_coords,
                     bounds,
-                    compactness: m.compactness,
                 });
             }
         }
@@ -93,7 +91,6 @@ impl PrecomputedSim {
         }
     }
 
-    /// Computes a smoothly interpolated camera sequence across all frames of a growth animation.
     #[allow(clippy::too_many_arguments)]
     pub fn smooth_cameras(
         &self,
@@ -136,6 +133,70 @@ impl PrecomputedSim {
             });
         }
         cams
+    }
+}
+
+pub struct GreedyEvalFixture {
+    pub board_tiles: Vec<(Coord, Tile)>,
+    pub hand: Vec<Tile>,
+    pub candidates: Vec<(Coord, Tile, u32)>,
+}
+
+/// Engine-verified greedy evaluation board & hand (`+2`, `+3`, `+4`, `+12`).
+pub fn greedy_eval_fixture() -> GreedyEvalFixture {
+    let board_tiles = vec![
+        (Coord::new(0, 0), Tile::new(Color::Red, Shape::Circle)),
+        (
+            Coord::new(1, 0),
+            Tile::new(Color::Red, Shape::FourPointStar),
+        ),
+        (Coord::new(2, 0), Tile::new(Color::Red, Shape::Diamond)),
+        (Coord::new(3, 0), Tile::new(Color::Red, Shape::Square)),
+        (
+            Coord::new(4, 0),
+            Tile::new(Color::Red, Shape::EightPointStar),
+        ),
+        (
+            Coord::new(1, 1),
+            Tile::new(Color::Blue, Shape::FourPointStar),
+        ),
+        (
+            Coord::new(1, 2),
+            Tile::new(Color::Green, Shape::FourPointStar),
+        ),
+        (Coord::new(3, 1), Tile::new(Color::Yellow, Shape::Square)),
+    ];
+    let hand = vec![
+        Tile::new(Color::Orange, Shape::Circle),
+        Tile::new(Color::Blue, Shape::Square),
+        Tile::new(Color::Yellow, Shape::FourPointStar),
+        Tile::new(Color::Red, Shape::Clover),
+        Tile::new(Color::Green, Shape::Square),
+        Tile::new(Color::Purple, Shape::Diamond),
+    ];
+    let mut b = Board::new();
+    for &(c, t) in &board_tiles {
+        b.apply_move(&[(c, t)]).expect("valid fixture tile");
+    }
+    let candidate_specs = [
+        (Coord::new(0, -1), hand[0]),
+        (Coord::new(3, 2), hand[1]),
+        (Coord::new(1, 3), hand[2]),
+        (Coord::new(5, 0), hand[3]),
+    ];
+    let candidates = candidate_specs
+        .into_iter()
+        .map(|(c, t)| {
+            let score = b
+                .validate_and_score_move(&[(c, t)])
+                .expect("valid candidate move");
+            (c, t, score.points)
+        })
+        .collect();
+    GreedyEvalFixture {
+        board_tiles,
+        hand,
+        candidates,
     }
 }
 
@@ -202,9 +263,9 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "01_standard_game_108_growth".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "01_standard_game_108_growth.webm".into(),
-                title: "Standard 108-Stone Game Growth".into(),
-                description: "Real 4P 108-stone greedy game floating on alpha with live HUD (turn, tiles, Qwirkles).".into(),
-                detail_level: "detailed".into(),
+                title: "Standard 108-Stone Growth".into(),
+                description: "Real 4P 108-stone game floating on alpha with compact pills.".into(),
+                detail_level: "medium".into(),
                 script_beat: "Notice the pattern it forms?".into(),
                 width: 1080,
                 height: 1080,
@@ -219,10 +280,10 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "02_standard_game_108_minimal".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "02_standard_game_108_minimal.webm".into(),
-                title: "Standard 108-Stone Game (Minimal)".into(),
-                description: "Pure tiles-only growth of the 108-stone game with zero text or HUD.".into(),
+                title: "Standard 108-Stone (Minimal)".into(),
+                description: "Pure tiles-only growth of the 108-stone game, zero text.".into(),
                 detail_level: "minimal".into(),
-                script_beat: "Clean tabletop overlay behind speech".into(),
+                script_beat: "Clean tabletop overlay".into(),
                 width: 1080,
                 height: 1080,
                 fps: 30,
@@ -236,10 +297,10 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "03_solver_anchors_frontier".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "03_solver_anchors_frontier.webm".into(),
-                title: "Active Frontier (Anchor Cells)".into(),
-                description: "Mid-game cluster lighting up orthogonal empty neighbor anchor cells with pulsing diamonds.".into(),
+                title: "Anchor Cells Frontier".into(),
+                description: "Mid-game cluster lighting up orthogonal anchor diamonds.".into(),
                 detail_level: "medium".into(),
-                script_beat: "Explain where moves can start".into(),
+                script_beat: "Where moves can start".into(),
                 width: 1080,
                 height: 1080,
                 fps: 60,
@@ -253,12 +314,12 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "04_solver_crosscheck_bitmask".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "04_solver_crosscheck_bitmask.webm".into(),
-                title: "Cross-Check Bitmask Intersection".into(),
-                description: "Horizontal & vertical line constraints intersect via O(1) bitwise AND to 1 legal tile.".into(),
+                title: "Cross-Check Bitmask AND".into(),
+                description: "Floating L-intersection intersected via O(1) bitwise AND.".into(),
                 detail_level: "detailed".into(),
-                script_beat: "Explain fast solver pruning".into(),
+                script_beat: "Fast solver pruning".into(),
                 width: 1440,
-                height: 760,
+                height: 700,
                 fps: 60,
                 duration_secs: 9.0,
                 preview_t_frac: 0.80,
@@ -270,12 +331,12 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "05_solver_greedy_evaluation".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "05_solver_greedy_evaluation.webm".into(),
-                title: "Greedy Move Search & Score Lock".into(),
-                description: "Hand tray + gold scanner testing candidate spots, locking +12 Qwirkle move.".into(),
+                title: "Greedy Move Search (+12)".into(),
+                description: "Verified candidate scores (+2, +3, +4, +12) locking Qwirkle.".into(),
                 detail_level: "detailed".into(),
-                script_beat: "How the exhaustive solver picks a move".into(),
+                script_beat: "How greedy solver chooses".into(),
                 width: 1280,
-                height: 780,
+                height: 760,
                 fps: 60,
                 duration_secs: 8.5,
                 preview_t_frac: 0.78,
@@ -287,12 +348,12 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "06_bit_packing_u8_tile".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "06_bit_packing_u8_tile.webm".into(),
-                title: "1 Tile = 1 Byte (u8 Bit-Packing)".into(),
-                description: "Exploded 8-bit register showing 3 color bits + 3 shape bits fitting in a single byte.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Performance detail for nerd viewers".into(),
+                title: "1 Tile = 1 Byte (u8)".into(),
+                description: "Floating tile exploding into 8 crisp bit blocks.".into(),
+                detail_level: "medium".into(),
+                script_beat: "Compact memory layout".into(),
                 width: 1280,
-                height: 480,
+                height: 420,
                 fps: 60,
                 duration_secs: 7.5,
                 preview_t_frac: 0.76,
@@ -304,8 +365,8 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 id: "07_scale_up_2000_stones_timelapse".into(),
                 chapter: "02_patterns_and_solver".into(),
                 filename: "07_scale_up_2000_stones_timelapse.webm".into(),
-                title: "2,000-Stone Solver Timelapse".into(),
-                description: "Real 4P 2,000-stone growth with smooth-follow zoom-out camera and live telemetry HUD.".into(),
+                title: "2,000-Stone Timelapse".into(),
+                description: "Real 4P 2,000-stone smooth-follow growth floating on alpha.".into(),
                 detail_level: "detailed".into(),
                 script_beat: "Scale up to thousands of stones".into(),
                 width: 1280,
@@ -322,9 +383,9 @@ pub fn clips() -> Vec<(ClipSpec, SolverScene)> {
                 chapter: "02_patterns_and_solver".into(),
                 filename: "08_scale_up_2000_age_heatmap.webm".into(),
                 title: "2,000-Stone Age Heatmap".into(),
-                description: "Same 2,000-stone growth colored by turn age (pale gold core to dark plum rim).".into(),
+                description: "2,000-stone smooth-follow Age Heatmap with floating colorbar.".into(),
                 detail_level: "medium".into(),
-                script_beat: "Visualize growth front over time".into(),
+                script_beat: "Growth front over time".into(),
                 width: 1280,
                 height: 1080,
                 fps: 30,
@@ -349,7 +410,6 @@ pub fn render(
             fonts,
             &assets.sim108,
             &assets.cams108,
-            10.0,
             if *minimal { 9.0 } else { 10.0 },
             *minimal,
             RenderColorMode::Qwirkle,
@@ -364,7 +424,6 @@ pub fn render(
             fonts,
             &assets.sim2000,
             &assets.cams2000,
-            13.0,
             if *age_heatmap { 12.0 } else { 13.0 },
             false,
             if *age_heatmap {
@@ -383,7 +442,6 @@ fn render_sim_growth(
     fonts: &FontSet,
     sim: &PrecomputedSim,
     cams: &[Camera],
-    _base_dur: f32,
     dur: f32,
     minimal: bool,
     mode: RenderColorMode,
@@ -417,7 +475,6 @@ fn render_sim_growth(
         enter_a,
     );
 
-    // Highlight newly placed tiles & completed Qwirkles
     if progress < 1.0 && cam.cell_size >= 8.0 {
         let cs = cam.cell_size;
         let sw = (cs * 0.09).clamp(1.8, 4.0);
@@ -440,13 +497,13 @@ fn render_sim_growth(
     }
 
     if !minimal {
-        let hud_y = 26.0;
+        let hud_y = 28.0;
         let title = if mode == RenderColorMode::AgeHeatmap {
-            "AGE HEATMAP (TURN 0 -> END)"
+            "AGE HEATMAP"
         } else if sim.history.len() > 200 {
-            "GREEDY SOLVER // 2,000 STONES"
+            "2,000 STONES"
         } else {
-            "STANDARD 4P GAME // 108 STONES"
+            "108 STONES"
         };
         draw_badge(
             pm,
@@ -456,22 +513,22 @@ fn render_sim_growth(
             title,
             PAL.highlight,
             PAL.ink,
-            15.0,
+            17.0,
             enter_a,
         );
 
         let stats = format!(
-            "TILES {:>4}   QWIRKLES {:>3}   4A/P {:.2}",
-            tf.tiles_len, tf.qwirkles_total, tf.compactness
+            "TILES {:>4}   QWIRKLES {:>3}",
+            tf.tiles_len, tf.qwirkles_total
         );
-        let sw = fonts.measure(FontKind::MonoBold, 15.0, 0.9, &stats) + 32.0;
+        let sw = fonts.measure(FontKind::MonoBold, 16.0, 0.9, &stats) + 32.0;
         let sx = pm.width() as f32 - sw - 40.0;
         draw_panel(pm, sx, hud_y, sw, 34.0, PAL.tile_body, None, enter_a);
-        let bl = fonts.centered_baseline(FontKind::MonoBold, 15.0, hud_y, 34.0);
+        let bl = fonts.centered_baseline(FontKind::MonoBold, 16.0, hud_y, 34.0);
         fonts.draw_text(
             pm,
             FontKind::MonoBold,
-            15.0,
+            16.0,
             0.9,
             sx + 16.0,
             bl,
@@ -483,7 +540,6 @@ fn render_sim_growth(
             None,
         );
 
-        // Progress bar at bottom
         let bw = pm.width() as f32 - 80.0;
         let by = pm.height() as f32 - 34.0;
         draw_panel(pm, 40.0, by, bw, 12.0, PAL.bg_base, None, enter_a * 0.95);
@@ -501,7 +557,7 @@ fn render_sim_growth(
             draw_heatmap_colorbar(
                 pm,
                 fonts,
-                pm.width() as f32 - 118.0,
+                pm.width() as f32 - 114.0,
                 180.0,
                 32.0,
                 680.0,
@@ -526,12 +582,11 @@ fn render_anchors_frontier(pm: &mut Pixmap, fonts: &FontSet, assets: &SolverAsse
         enter_a,
     );
 
-    // Reveal anchors in a radial wave from (0, 0)
     let mut visible_anchors = 0usize;
     let r = (cam.cell_size * 0.24).clamp(6.0, 18.0);
     for &c in &assets.anchor_coords {
         let dist = ((c.x * c.x + c.y * c.y) as f32).sqrt();
-        let delay = 0.55 + dist * 0.18;
+        let delay = 0.5 + dist * 0.17;
         let ap = seg(t, delay, delay + 0.35);
         if ap > 0.0 {
             visible_anchors += 1;
@@ -553,80 +608,32 @@ fn render_anchors_frontier(pm: &mut Pixmap, fonts: &FontSet, assets: &SolverAsse
         fonts,
         44.0,
         34.0,
-        "ACTIVE FRONTIER // ANCHORS",
+        "ANCHORS",
         PAL.highlight,
         PAL.ink,
-        17.0,
+        18.0,
         enter_a,
     );
     draw_badge(
         pm,
         fonts,
-        742.0,
+        856.0,
         34.0,
-        &format!("OPEN SLOTS: {visible_anchors}"),
+        &format!("{visible_anchors} SLOTS"),
         PAL.tile_body,
         PAL.text_primary,
-        16.0,
-        ease_out_cubic(seg(t, 0.5, 0.9)),
-    );
-    draw_badge_centered(
-        pm,
-        fonts,
-        540.0,
-        1026.0,
-        "NEW TILES MAY ONLY START ON ORTHOGONAL NEIGHBORS",
-        PAL.tile_body,
-        PAL.text_muted,
-        15.0,
-        ease_out_cubic(seg(t, 1.3, 1.8)),
+        17.0,
+        ease_out_cubic(seg(t, 0.45, 0.85)),
     );
 }
 
 fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        56.0,
-        56.0,
-        620.0,
-        648.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
-    draw_panel(
-        pm,
-        718.0,
-        56.0,
-        666.0,
-        648.0,
-        PAL.tile_body,
-        Some(PAL.propagated),
-        p_in,
-    );
+    let cs = 116.0;
+    let gap = 12.0;
+    let ix = 420.0;
+    let iy = 424.0;
 
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        24.0,
-        1.0,
-        88.0,
-        106.0,
-        TextAlign::Left,
-        "INTERSECTION ANCHOR",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-
-    let cs = 104.0;
-    let gap = 10.0;
-    let ix = 376.0;
-    let iy = 420.0;
-
-    // Horizontal Red line
     let h_tiles = [
         Tile::new(Color::Red, Shape::Circle),
         Tile::new(Color::Red, Shape::Square),
@@ -643,13 +650,12 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             0,
             None,
             1.0,
-            spring_pop(seg(t, 0.25 + i as f32 * 0.12, 0.6 + i as f32 * 0.12)),
+            spring_pop(seg(t, 0.2 + i as f32 * 0.12, 0.55 + i as f32 * 0.12)),
             0.0,
             1.0,
         );
     }
 
-    // Vertical Diamond line
     let v_tiles = [
         Tile::new(Color::Blue, Shape::Diamond),
         Tile::new(Color::Green, Shape::Diamond),
@@ -666,13 +672,12 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             0,
             None,
             1.0,
-            spring_pop(seg(t, 0.55 + i as f32 * 0.12, 0.9 + i as f32 * 0.12)),
+            spring_pop(seg(t, 0.5 + i as f32 * 0.12, 0.85 + i as f32 * 0.12)),
             0.0,
             1.0,
         );
     }
 
-    // Intersection highlight + winning tile
     draw_cursor_frame(
         pm,
         ix - cs * 0.5 - 4.0,
@@ -680,7 +685,7 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         cs + 8.0,
         cs + 8.0,
         PAL.highlight,
-        4.5,
+        5.0,
         p_in,
     );
     let win_p = seg(t, 5.2, 5.7);
@@ -700,69 +705,79 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             clamp01(win_p * 3.0),
         );
     } else {
-        draw_diamond_anchor(pm, ix, iy, 16.0, PAL.highlight, p_in);
+        draw_diamond_anchor(pm, ix, iy, 18.0, PAL.highlight, p_in);
     }
 
-    // Right panel: H-mask & V-mask -> 1 legal tile
-    fonts.draw_text(
+    // Center floating arrow + `&`
+    draw_arrow(
         pm,
-        FontKind::DisplayBlack,
-        24.0,
-        1.0,
-        752.0,
-        106.0,
-        TextAlign::Left,
-        "O(1) BITWISE AND MASK",
-        PAL.text_primary,
+        544.0,
+        356.0,
+        696.0,
+        356.0,
+        PAL.highlight,
+        7.0,
+        20.0,
+        ease_out_cubic(seg(t, 0.9, 1.4)),
         p_in,
-        None,
-        None,
+    );
+    draw_outlined_text(
+        pm,
+        fonts,
+        FontKind::DisplayBlack,
+        36.0,
+        0.0,
+        620.0,
+        326.0,
+        TextAlign::Center,
+        "&",
+        PAL.highlight,
+        ease_out_cubic(seg(t, 1.0, 1.5)),
     );
 
     let show_h = ease_out_cubic(seg(t, 1.2, 1.8));
     let show_v = ease_out_cubic(seg(t, 2.5, 3.1));
     let show_and = ease_out_cubic(seg(t, 3.9, 4.6));
 
-    // Step labels
-    draw_badge(
+    draw_badge_centered(
         pm,
         fonts,
-        752.0,
-        134.0,
-        "H-MASK: RED (NO C, SQ)",
+        880.0,
+        88.0,
+        "RED",
         PAL.colors[0],
         PAL.text_primary,
-        13.0,
+        18.0,
         show_h,
     );
-    draw_badge(
+    draw_badge_centered(
         pm,
         fonts,
-        1020.0,
-        134.0,
-        "V-MASK: DIAMOND (NO B, G)",
+        1068.0,
+        88.0,
+        "DIAMOND",
         PAL.colors[4],
         PAL.text_primary,
-        13.0,
+        18.0,
         show_v,
     );
 
-    // 6x6 matrix
-    let ms = 68.0;
-    let mg = 6.0;
-    let mx0 = 834.0;
-    let my0 = 194.0;
+    let ms = 76.0;
+    let mg = 8.0;
+    let mx0 = 748.0;
+    let my0 = 132.0;
 
-    let h_mask = TileMask(
-        TileMask::SAME_COLOR[0].0
-            & !Tile::new(Color::Red, Shape::Circle).bit()
-            & !Tile::new(Color::Red, Shape::Square).bit(),
-    );
-    let v_mask = TileMask(
-        TileMask::SAME_SHAPE[2].0
-            & !Tile::new(Color::Blue, Shape::Diamond).bit()
-            & !Tile::new(Color::Green, Shape::Diamond).bit(),
-    );
+    // Cross-check verified directly with `qwirkle-core::allowed_tiles_for_line`
+    let h_mask = qwirkle_core::allowed_tiles_for_line(&[
+        Tile::new(Color::Red, Shape::Circle),
+        Tile::new(Color::Red, Shape::Square),
+    ])
+    .expect("valid horizontal run");
+    let v_mask = qwirkle_core::allowed_tiles_for_line(&[
+        Tile::new(Color::Blue, Shape::Diamond),
+        Tile::new(Color::Green, Shape::Diamond),
+    ])
+    .expect("valid vertical run");
     let both_mask = TileMask(h_mask.0 & v_mask.0);
 
     for (r, &color) in Color::ALL.iter().enumerate() {
@@ -778,10 +793,10 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                 if in_both {
                     (PAL.highlight, 1.0)
                 } else {
-                    (PAL.sealed_bg, lerp(0.85, 0.35, show_and))
+                    (PAL.sealed_bg, lerp(0.85, 0.32, show_and))
                 }
             } else {
-                (PAL.bg_base, 0.95)
+                (PAL.bg_base, 0.88)
             };
 
             if let Some(rect) = Rect::from_xywh(x, y, ms, ms) {
@@ -795,19 +810,19 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                     ms - 4.0,
                     ms - 4.0,
                     PAL.colors[0],
-                    2.5,
+                    3.0,
                     show_h * (1.0 - show_and * 0.8),
                 );
             }
             if show_v > 0.05 && in_v && show_and < 0.9 {
                 draw_cursor_frame(
                     pm,
-                    x + 5.0,
-                    y + 5.0,
-                    ms - 10.0,
-                    ms - 10.0,
+                    x + 6.0,
+                    y + 6.0,
+                    ms - 12.0,
+                    ms - 12.0,
                     PAL.colors[4],
-                    2.5,
+                    3.0,
                     show_v * (1.0 - show_and * 0.8),
                 );
             }
@@ -822,7 +837,7 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                 pm,
                 x + ms * 0.5,
                 y + ms * 0.5,
-                ms * 0.86,
+                ms * 0.88,
                 tile,
                 RenderColorMode::Qwirkle,
                 0,
@@ -835,29 +850,16 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         }
     }
 
-    draw_arrow(
-        pm,
-        666.0,
-        420.0,
-        728.0,
-        420.0,
-        PAL.highlight,
-        6.0,
-        18.0,
-        ease_out_cubic(seg(t, 1.0, 1.5)),
-        p_in,
-    );
-
     if show_and > 0.05 {
         draw_badge_centered(
             pm,
             fonts,
-            1051.0,
-            660.0,
-            "H_MASK & V_MASK  =  1 LEGAL TILE (RED DIAMOND)",
+            mx0 + (6.0 * ms + 5.0 * mg) * 0.5,
+            664.0,
+            "1 LEGAL",
             PAL.highlight,
             PAL.ink,
-            15.0,
+            20.0,
             show_and,
         );
     }
@@ -865,51 +867,20 @@ fn render_crosscheck_bitmask(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
 
 fn render_greedy_evaluation(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        70.0,
-        42.0,
-        1140.0,
-        696.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
+    let GreedyEvalFixture {
+        board_tiles,
+        hand,
+        candidates,
+    } = greedy_eval_fixture();
 
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        28.0,
-        1.2,
-        108.0,
-        96.0,
-        TextAlign::Left,
-        "EXHAUSTIVE GREEDY MOVE SEARCH",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
+    let cs = 92.0;
+    let gap = 10.0;
+    let bx0 = 385.0;
+    let by0 = 236.0;
 
-    let cs = 84.0;
-    let gap = 8.0;
-    let bx0 = 330.0;
-    let by0 = 260.0;
-
-    // 5-tile Red row waiting for Qwirkle at (5, 0)
-    let board_tiles = [
-        (0, 0, Tile::new(Color::Red, Shape::Circle)),
-        (1, 0, Tile::new(Color::Red, Shape::FourPointStar)),
-        (2, 0, Tile::new(Color::Red, Shape::Diamond)),
-        (3, 0, Tile::new(Color::Red, Shape::Square)),
-        (4, 0, Tile::new(Color::Red, Shape::EightPointStar)),
-        (1, 1, Tile::new(Color::Blue, Shape::FourPointStar)),
-        (1, 2, Tile::new(Color::Green, Shape::FourPointStar)),
-        (3, 1, Tile::new(Color::Yellow, Shape::Square)),
-    ];
-    for &(gx, gy, tile) in &board_tiles {
-        let cx = bx0 + gx as f32 * (cs + gap);
-        let cy = by0 + gy as f32 * (cs + gap);
+    for &(c, tile) in &board_tiles {
+        let cx = bx0 + c.x as f32 * (cs + gap);
+        let cy = by0 + c.y as f32 * (cs + gap);
         draw_tile_anim(
             pm,
             cx,
@@ -926,72 +897,60 @@ fn render_greedy_evaluation(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         );
     }
 
-    // Candidate evaluations (spot, score, start_t)
-    let cands = [
-        (0, 1, "+3 PTS", 0.9f32, PAL.anchor),
-        (1, 3, "+4 PTS", 1.8f32, PAL.anchor),
-        (3, 2, "+5 PTS", 2.7f32, PAL.propagated),
-        (5, 0, "+12 QWIRKLE", 3.6f32, PAL.highlight),
+    let timings = [
+        (0.75f32, PAL.anchor),
+        (1.65f32, PAL.anchor),
+        (2.55f32, PAL.propagated),
+        (3.45f32, PAL.highlight),
     ];
 
-    for &(gx, gy, label, st, col) in &cands {
-        let ap = seg(t, st, st + 0.55);
+    for ((c, _tile, pts), (st, col)) in candidates.iter().zip(timings.iter()) {
+        let ap = seg(t, *st, *st + 0.5);
         if ap <= 0.01 {
             continue;
         }
-        let cx = bx0 + gx as f32 * (cs + gap);
-        let cy = by0 + gy as f32 * (cs + gap);
-        let is_winner = st > 3.0;
+        let cx = bx0 + c.x as f32 * (cs + gap);
+        let cy = by0 + c.y as f32 * (cs + gap);
+        let is_winner = *pts == 12;
         let alpha = if is_winner {
             ease_out_cubic(ap)
         } else {
-            ease_out_cubic(ap) * lerp(1.0, 0.45, seg(t, 4.4, 4.9))
+            ease_out_cubic(ap) * lerp(1.0, 0.45, seg(t, 4.3, 4.8))
         };
-        draw_cursor_frame(pm, cx - cs * 0.5, cy - cs * 0.5, cs, cs, col, 4.5, alpha);
-        let badge_y = if is_winner { cy - cs * 0.5 - 24.0 } else { cy };
+        draw_cursor_frame(pm, cx - cs * 0.5, cy - cs * 0.5, cs, cs, *col, 4.5, alpha);
+        let label = if is_winner {
+            "+12 QWIRKLE".to_string()
+        } else {
+            format!("+{pts}")
+        };
+        let badge_y = if is_winner { cy - cs * 0.5 - 26.0 } else { cy };
         draw_badge_centered(
             pm,
             fonts,
             cx,
             badge_y,
-            label,
-            col,
+            &label,
+            *col,
             PAL.ink,
-            if is_winner { 14.0 } else { 13.0 },
+            if is_winner { 16.0 } else { 20.0 },
             alpha,
         );
     }
 
-    // Hand tray
-    draw_panel(pm, 250.0, 586.0, 780.0, 118.0, PAL.bg_base, None, p_in);
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        13.0,
-        1.0,
-        270.0,
-        610.0,
-        TextAlign::Left,
-        "HAND (6 TILES)",
-        PAL.text_muted,
-        p_in,
-        None,
-        None,
-    );
-    let hand = [
-        Tile::new(Color::Blue, Shape::Square),
-        Tile::new(Color::Yellow, Shape::Clover),
-        Tile::new(Color::Purple, Shape::Diamond),
-        Tile::new(Color::Red, Shape::Clover),
-        Tile::new(Color::Green, Shape::Square),
-        Tile::new(Color::Orange, Shape::Circle),
-    ];
-    let fly_p = ease_in_out_cubic(seg(t, 4.6, 5.25));
-    let win_x = bx0 + 5.0 * (cs + gap);
-    let win_y = by0;
+    // Compact floating hand tray
+    let tray_w = 680.0;
+    let tray_x = (1280.0 - tray_w) * 0.5;
+    let tray_y = 612.0;
+    draw_panel(pm, tray_x, tray_y, tray_w, 108.0, PAL.tile_body, None, p_in);
+
+    let fly_p = ease_in_out_cubic(seg(t, 4.5, 5.15));
+    let win_c = candidates[3].0;
+    let win_x = bx0 + win_c.x as f32 * (cs + gap);
+    let win_y = by0 + win_c.y as f32 * (cs + gap);
+
     for (i, &tile) in hand.iter().enumerate() {
-        let hx = 340.0 + i as f32 * 114.0;
-        let hy = 652.0;
+        let hx = tray_x + 76.0 + i as f32 * 106.0;
+        let hy = tray_y + 54.0;
         if i == 3 && fly_p > 0.0 {
             let x = lerp(hx, win_x, fly_p);
             let y = lerp(hy, win_y, fly_p);
@@ -999,7 +958,7 @@ fn render_greedy_evaluation(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                 pm,
                 x,
                 y,
-                cs * lerp(0.9, 1.0, fly_p),
+                cs * lerp(0.84, 1.0, fly_p),
                 tile,
                 RenderColorMode::Qwirkle,
                 0,
@@ -1014,7 +973,7 @@ fn render_greedy_evaluation(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                 pm,
                 hx,
                 hy,
-                74.0,
+                78.0,
                 tile,
                 RenderColorMode::Qwirkle,
                 0,
@@ -1027,21 +986,20 @@ fn render_greedy_evaluation(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         }
     }
 
-    // Qwirkle rail on winning row
-    let rail_a = ease_out_cubic(seg(t, 5.25, 5.75));
+    let rail_a = ease_out_cubic(seg(t, 5.15, 5.65));
     if rail_a > 0.01 {
         let rx = bx0 - cs * 0.5 - 6.0;
         let rw = 6.0 * cs + 5.0 * gap + 12.0;
-        crate::canvas::draw_qwirkle_rail(pm, rx, by0 - cs * 0.5 - 6.0, rw, cs + 12.0, cs, rail_a);
+        draw_qwirkle_rail(pm, rx, by0 - cs * 0.5 - 6.0, rw, cs + 12.0, cs, rail_a);
         draw_badge_centered(
             pm,
             fonts,
             640.0,
-            130.0,
-            "LOCKED BEST MOVE: +12 PTS (QWIRKLE)",
+            78.0,
+            "BEST: +12",
             PAL.highlight,
             PAL.ink,
-            19.0,
+            24.0,
             rail_a,
         );
     }
@@ -1049,123 +1007,72 @@ fn render_greedy_evaluation(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
 
 fn render_bit_packing_u8(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        66.0,
-        44.0,
-        1148.0,
-        392.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
 
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        28.0,
-        1.2,
-        106.0,
-        98.0,
-        TextAlign::Left,
-        "1 TILE = 1 BYTE (u8)",
-        PAL.text_primary,
-        p_in,
-        None,
-        Some((PAL.ink, 2.5, 2.5)),
-    );
-    draw_badge(
-        pm,
-        fonts,
-        884.0,
-        68.0,
-        "ZERO HEAP ALLOC",
-        PAL.colors[3],
-        PAL.ink,
-        15.0,
-        p_in,
-    );
-
-    // Example tile: Blue (4 = 100) Diamond (2 = 010)
     draw_tile_anim(
         pm,
-        220.0,
-        266.0,
-        156.0,
+        196.0,
+        192.0,
+        168.0,
         Tile::new(Color::Blue, Shape::Diamond),
         RenderColorMode::Qwirkle,
         0,
         None,
         1.0,
-        spring_pop(seg(t, 0.25, 0.7)),
+        spring_pop(seg(t, 0.15, 0.6)),
         0.0,
         1.0,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        14.0,
-        0.8,
-        220.0,
-        382.0,
-        TextAlign::Center,
-        "BLUE DIAMOND",
-        PAL.text_muted,
-        p_in,
-        None,
-        None,
     );
 
     draw_arrow(
         pm,
-        316.0,
-        266.0,
-        412.0,
-        266.0,
+        304.0,
+        192.0,
+        400.0,
+        192.0,
         PAL.highlight,
-        6.0,
-        18.0,
-        ease_out_cubic(seg(t, 0.8, 1.35)),
+        7.0,
+        20.0,
+        ease_out_cubic(seg(t, 0.7, 1.25)),
         p_in,
     );
 
-    // 8 bits: [0][0] [1][0][0] [0][1][0]
+    // 8 floating bit blocks: 00 | 100 | 010
     let bits = [
-        ("0", PAL.bg_base, PAL.text_muted, "7"),
-        ("0", PAL.bg_base, PAL.text_muted, "6"),
-        ("1", PAL.colors[4], PAL.ink, "5"),
-        ("0", PAL.colors[4], PAL.ink, "4"),
-        ("0", PAL.colors[4], PAL.ink, "3"),
-        ("0", PAL.highlight, PAL.ink, "2"),
-        ("1", PAL.highlight, PAL.ink, "1"),
-        ("0", PAL.highlight, PAL.ink, "0"),
+        ("0", PAL.tile_body, PAL.text_muted),
+        ("0", PAL.tile_body, PAL.text_muted),
+        ("1", PAL.colors[4], PAL.ink),
+        ("0", PAL.colors[4], PAL.ink),
+        ("0", PAL.colors[4], PAL.ink),
+        ("0", PAL.highlight, PAL.ink),
+        ("1", PAL.highlight, PAL.ink),
+        ("0", PAL.highlight, PAL.ink),
     ];
-    let bw = 78.0;
-    let bgap = 10.0;
-    let bx0 = 436.0;
-    let by = 212.0;
+    let bw = 82.0;
+    let bgap = 12.0;
+    let bx0 = 428.0;
+    let by = 142.0;
 
-    for (i, &(b, bg, fg, idx_s)) in bits.iter().enumerate() {
-        let tp = seg(t, 1.15 + i as f32 * 0.1, 1.5 + i as f32 * 0.1);
+    for (i, &(b, bg, fg)) in bits.iter().enumerate() {
+        let tp = seg(t, 1.05 + i as f32 * 0.09, 1.4 + i as f32 * 0.09);
         let x = bx0 + i as f32 * (bw + bgap);
         let sc_y = spring_pop(tp);
         if tp > 0.01 {
-            let h = 92.0 * sc_y.clamp(0.1, 1.1);
+            let h = 100.0 * sc_y.clamp(0.1, 1.1);
             draw_panel(
                 pm,
                 x,
-                by + (92.0 - h) * 0.5,
+                by + (100.0 - h) * 0.5,
                 bw,
                 h,
                 bg,
                 None,
                 clamp01(tp * 2.5),
             );
-            let bl = fonts.centered_baseline(FontKind::DisplayBlack, 44.0, by, 92.0);
+            let bl = fonts.centered_baseline(FontKind::DisplayBlack, 48.0, by, 100.0);
             fonts.draw_text(
                 pm,
                 FontKind::DisplayBlack,
-                44.0,
+                48.0,
                 0.0,
                 x + bw * 0.5,
                 bl,
@@ -1176,47 +1083,21 @@ fn render_bit_packing_u8(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                 None,
                 None,
             );
-            fonts.draw_text(
-                pm,
-                FontKind::MonoBold,
-                12.0,
-                0.5,
-                x + bw * 0.5,
-                by - 12.0,
-                TextAlign::Center,
-                &format!("b{idx_s}"),
-                PAL.text_muted,
-                clamp01(tp * 2.0),
-                None,
-                None,
-            );
         }
     }
 
-    // Group labels under bits
-    let gp = ease_out_cubic(seg(t, 2.3, 2.8));
+    let gp = ease_out_cubic(seg(t, 2.15, 2.65));
     if gp > 0.01 {
-        draw_badge_centered(
-            pm,
-            fonts,
-            bx0 + bw + bgap * 0.5,
-            344.0,
-            "UNUSED",
-            PAL.bg_base,
-            PAL.text_muted,
-            13.0,
-            gp,
-        );
         let col_cx = bx0 + 2.0 * (bw + bgap) + (3.0 * bw + 2.0 * bgap) * 0.5;
         draw_badge_centered(
             pm,
             fonts,
             col_cx,
-            344.0,
-            "COLOR (0..5) = 4",
+            294.0,
+            "COLOR = 4",
             PAL.colors[4],
             PAL.ink,
-            13.0,
+            16.0,
             gp,
         );
         let sh_cx = bx0 + 5.0 * (bw + bgap) + (3.0 * bw + 2.0 * bgap) * 0.5;
@@ -1224,27 +1105,23 @@ fn render_bit_packing_u8(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             pm,
             fonts,
             sh_cx,
-            344.0,
-            "SHAPE (0..5) = 2",
+            294.0,
+            "SHAPE = 2",
             PAL.highlight,
             PAL.ink,
-            13.0,
+            16.0,
             gp,
         );
-
-        fonts.draw_text(
+        draw_badge_centered(
             pm,
-            FontKind::MonoBold,
-            16.0,
-            0.9,
-            786.0,
-            396.0,
-            TextAlign::Center,
-            "Tile(u8) = (color << 3) | shape   ->   36 * 1 = 36 BYTES FOR ENTIRE SET",
+            fonts,
+            798.0,
+            364.0,
+            "1 BYTE (u8)",
+            PAL.tile_body,
             PAL.text_primary,
-            ease_out_cubic(seg(t, 3.0, 3.5)),
-            None,
-            None,
+            20.0,
+            ease_out_cubic(seg(t, 2.8, 3.3)),
         );
     }
 }

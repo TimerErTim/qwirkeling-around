@@ -1,19 +1,96 @@
-//! Chapter 03: Color mode diagonal wipes, player count morphology, tie-break & compactness.
+//! Chapter 03: Floating color mode wipes, player count morphology, tie-break & compactness.
 
-use qwirkle_core::{Bounds, Color, Coord, PlacedTile, Shape, Tile};
+use qwirkle_core::{Board, Bounds, Color, Coord, PlacedTile, Shape, Tile};
 use qwirkle_render::RenderColorMode;
 use tiny_skia::{Pixmap, Rect, Transform};
 
 use qwirkle_render::raster::fill_paint;
 
 use crate::canvas::{
-    Camera, PAL, draw_badge, draw_badge_centered, draw_check_icon, draw_cursor_frame, draw_panel,
-    draw_tile_anim, draw_warning_icon, render_history_animated,
+    Camera, PAL, draw_badge, draw_badge_centered, draw_check_icon, draw_cursor_frame,
+    draw_outlined_text, draw_panel, draw_tile_anim, draw_warning_icon, render_history_animated,
 };
 use crate::easing::{ease_in_out_cubic, ease_out_cubic, lerp, seg, spring_pop};
 use crate::encoder::ClipSpec;
 use crate::font::{FontKind, FontSet, TextAlign};
 use crate::scenes_solver::PrecomputedSim;
+
+pub type TilePlacement = (Coord, Tile);
+pub struct TieBreakFixture {
+    pub base: Vec<TilePlacement>,
+    pub left_move: TilePlacement,
+    pub right_move: TilePlacement,
+}
+
+/// Engine-verified tie-break fixture: both moves score exact `+5`, left creates a 5-line, right does not.
+pub fn tiebreak_fixture() -> TieBreakFixture {
+    let base = vec![
+        (Coord::new(0, 0), Tile::new(Color::Red, Shape::Circle)),
+        (
+            Coord::new(1, 0),
+            Tile::new(Color::Red, Shape::FourPointStar),
+        ),
+        (Coord::new(2, 0), Tile::new(Color::Red, Shape::Diamond)),
+        (Coord::new(3, 0), Tile::new(Color::Red, Shape::Square)),
+        (Coord::new(0, 1), Tile::new(Color::Blue, Shape::Circle)),
+        (
+            Coord::new(1, 1),
+            Tile::new(Color::Blue, Shape::FourPointStar),
+        ),
+        (Coord::new(0, 2), Tile::new(Color::Yellow, Shape::Circle)),
+    ];
+    let left_move = (Coord::new(4, 0), Tile::new(Color::Red, Shape::Clover));
+    let right_move = (
+        Coord::new(1, 2),
+        Tile::new(Color::Yellow, Shape::FourPointStar),
+    );
+    TieBreakFixture {
+        base,
+        left_move,
+        right_move,
+    }
+}
+
+/// Engine-verified compactness fixtures (12 legal tiles each).
+pub fn compactness_fixtures() -> (Vec<TilePlacement>, Vec<TilePlacement>) {
+    let mut compact = Vec::with_capacity(12);
+    for r in 0..3i32 {
+        for c in 0..4i32 {
+            compact.push((
+                Coord::new(c, r),
+                Tile::new(Color::ALL[c as usize], Shape::ALL[r as usize]),
+            ));
+        }
+    }
+    // 100% legal Qwirkle dendrite: Red row (0..=5, 0) + legal perpendicular branches.
+    let dendrite = vec![
+        (Coord::new(0, 0), Tile::new(Color::Red, Shape::Circle)),
+        (Coord::new(1, 0), Tile::new(Color::Red, Shape::Square)),
+        (Coord::new(2, 0), Tile::new(Color::Red, Shape::Diamond)),
+        (
+            Coord::new(3, 0),
+            Tile::new(Color::Red, Shape::FourPointStar),
+        ),
+        (
+            Coord::new(4, 0),
+            Tile::new(Color::Red, Shape::EightPointStar),
+        ),
+        (Coord::new(5, 0), Tile::new(Color::Red, Shape::Clover)),
+        (Coord::new(0, -1), Tile::new(Color::Blue, Shape::Circle)),
+        (Coord::new(2, -1), Tile::new(Color::Blue, Shape::Diamond)),
+        (Coord::new(2, 1), Tile::new(Color::Green, Shape::Diamond)),
+        (Coord::new(2, 2), Tile::new(Color::Yellow, Shape::Diamond)),
+        (
+            Coord::new(4, -1),
+            Tile::new(Color::Purple, Shape::EightPointStar),
+        ),
+        (
+            Coord::new(4, -2),
+            Tile::new(Color::Orange, Shape::EightPointStar),
+        ),
+    ];
+    (compact, dendrite)
+}
 
 pub enum KnobScene {
     ColorModesWipe { minimal: bool },
@@ -96,9 +173,9 @@ pub fn clips() -> Vec<(ClipSpec, KnobScene)> {
                 chapter: "03_knobs_and_morphology".into(),
                 filename: "01_color_modes_wipe_4way.webm".into(),
                 title: "4-Way Color Mode Wipe".into(),
-                description: "Diagonal ink+gold slash wiping Qwirkle -> Age Heatmap -> Player Territory -> Organic Biome.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Same geometry, different visual mappings".into(),
+                description: "Floating diagonal slash wiping all 4 visual modes.".into(),
+                detail_level: "medium".into(),
+                script_beat: "Same geometry, different mappings".into(),
                 width: 1280,
                 height: 960,
                 fps: 60,
@@ -112,10 +189,10 @@ pub fn clips() -> Vec<(ClipSpec, KnobScene)> {
                 id: "02_color_modes_wipe_minimal".into(),
                 chapter: "03_knobs_and_morphology".into(),
                 filename: "02_color_modes_wipe_minimal.webm".into(),
-                title: "4-Way Color Mode Wipe (Minimal)".into(),
-                description: "Pure diagonal wipe cycling all four visual modes with zero labels.".into(),
+                title: "4-Way Color Wipe (Minimal)".into(),
+                description: "Wordless floating diagonal wipe across 4 modes.".into(),
                 detail_level: "minimal".into(),
-                script_beat: "Clean visual transition / B-roll".into(),
+                script_beat: "Clean visual transition".into(),
                 width: 1080,
                 height: 1080,
                 fps: 60,
@@ -129,12 +206,12 @@ pub fn clips() -> Vec<(ClipSpec, KnobScene)> {
                 id: "03_knob_players_1p_vs_4p_vs_12p".into(),
                 chapter: "03_knobs_and_morphology".into(),
                 filename: "03_knob_players_1p_vs_4p_vs_12p.webm".into(),
-                title: "Morphology: 1P vs 4P vs 12P".into(),
-                description: "Synchronized 800-stone Age Heatmap comparison showing branching as player count increases.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Knob: player count changes shape".into(),
+                title: "1P vs 4P vs 12P".into(),
+                description: "Three floating 800-stone Age Heatmaps with live 4A/P.".into(),
+                detail_level: "medium".into(),
+                script_beat: "Player count knob".into(),
                 width: 1680,
-                height: 640,
+                height: 600,
                 fps: 30,
                 duration_secs: 11.0,
                 preview_t_frac: 0.88,
@@ -146,12 +223,12 @@ pub fn clips() -> Vec<(ClipSpec, KnobScene)> {
                 id: "04_knob_tiebreak_lex_vs_avoid5".into(),
                 chapter: "03_knobs_and_morphology".into(),
                 filename: "04_knob_tiebreak_lex_vs_avoid5.webm".into(),
-                title: "Tie-Break: Lexicographic vs Avoid 5-Line".into(),
-                description: "Equal +5 point choices: Lexicographic leaves a 5-line trap open, Avoid 5-Line stays safe.".into(),
+                title: "Lexicographic vs Avoid 5-Line".into(),
+                description: "Floating verified +5 tie comparing 5-line risk vs safe move.".into(),
                 detail_level: "medium".into(),
-                script_beat: "Knob: secondary tie-breaking heuristic".into(),
+                script_beat: "Tie-break knob".into(),
                 width: 1440,
-                height: 720,
+                height: 640,
                 fps: 60,
                 duration_secs: 8.0,
                 preview_t_frac: 0.78,
@@ -163,12 +240,12 @@ pub fn clips() -> Vec<(ClipSpec, KnobScene)> {
                 id: "05_knob_compactness_metric".into(),
                 chapter: "03_knobs_and_morphology".into(),
                 filename: "05_knob_compactness_metric.webm".into(),
-                title: "Compactness Metric (4A / P)".into(),
-                description: "12 tiles as tight 3x4 block vs branching dendrite with animated perimeter trace.".into(),
+                title: "Compactness (4A / P)".into(),
+                description: "Legal 12-tile cluster (3.43) vs legal dendrite (1.85).".into(),
                 detail_level: "medium".into(),
-                script_beat: "How we measure structure shape".into(),
+                script_beat: "Measure structure shape".into(),
                 width: 1280,
-                height: 600,
+                height: 560,
                 fps: 60,
                 duration_secs: 8.0,
                 preview_t_frac: 0.78,
@@ -180,12 +257,12 @@ pub fn clips() -> Vec<(ClipSpec, KnobScene)> {
                 id: "06_knob_dashboard_sliders".into(),
                 chapter: "03_knobs_and_morphology".into(),
                 filename: "06_knob_dashboard_sliders.webm".into(),
-                title: "Generator Knobs Control Card".into(),
-                description: "Neobrutalist slider HUD card animating Players, Stones, Swap Threshold, and Tie-Break.".into(),
+                title: "Generator Knobs Sliders".into(),
+                description: "Floating animated sliders for Players, Stones, T, Tie-Break.".into(),
                 detail_level: "minimal".into(),
-                script_beat: "Overview of tunable parameters".into(),
-                width: 760,
-                height: 540,
+                script_beat: "Overview of tunable knobs".into(),
+                width: 680,
+                height: 440,
                 fps: 60,
                 duration_secs: 6.5,
                 preview_t_frac: 0.72,
@@ -220,10 +297,10 @@ fn render_color_modes_wipe(
         &assets.wipe_pm
     };
     let labels = [
-        ("MODE 1/4: QWIRKLE", PAL.highlight),
-        ("MODE 2/4: AGE HEATMAP", PAL.colors[1]),
-        ("MODE 3/4: PLAYER TERRITORY", PAL.colors[4]),
-        ("MODE 4/4: ORGANIC BIOME", PAL.colors[3]),
+        ("QWIRKLE", PAL.highlight),
+        ("AGE HEATMAP", PAL.colors[1]),
+        ("PLAYERS", PAL.colors[4]),
+        ("BIOME", PAL.colors[3]),
     ];
 
     let dur = if minimal { 9.5 } else { 11.0 };
@@ -254,7 +331,6 @@ fn render_color_modes_wipe(
             dst[rs..sb].copy_from_slice(&b[rs..sb]);
             dst[sb..re].copy_from_slice(&a[sb..re]);
         }
-        // Ink + gold diagonal divider blade
         let id = Transform::identity();
         let ink_p = fill_paint(PAL.ink, 1.0);
         let gold_p = fill_paint(PAL.highlight, 1.0);
@@ -280,18 +356,7 @@ fn render_color_modes_wipe(
             idx
         };
         let (lbl, col) = labels[active_idx];
-        draw_badge(pm, fonts, 40.0, 30.0, lbl, col, PAL.ink, 18.0, enter_a);
-        draw_badge(
-            pm,
-            fonts,
-            948.0,
-            30.0,
-            "600 STONES // SAME BOARD",
-            PAL.tile_body,
-            PAL.text_primary,
-            15.0,
-            enter_a,
-        );
+        draw_badge(pm, fonts, 40.0, 30.0, lbl, col, PAL.ink, 20.0, enter_a);
     }
 }
 
@@ -300,64 +365,27 @@ fn render_players_compare(pm: &mut Pixmap, fonts: &FontSet, assets: &KnobAssets,
     let progress = seg(t, 0.35, 9.2);
 
     let panels = [
-        (
-            "1 PLAYER",
-            "SOLO GREEDY RUN",
-            &assets.sim1p,
-            40.0f32,
-            PAL.highlight,
-        ),
-        (
-            "4 PLAYERS",
-            "4-SEAT CONTENTION",
-            &assets.sim4p,
-            580.0f32,
-            PAL.propagated,
-        ),
-        (
-            "12 PLAYERS",
-            "12-SEAT CONTENTION",
-            &assets.sim12p,
-            1120.0f32,
-            PAL.colors[0],
-        ),
+        ("1 PLAYER", &assets.sim1p, 40.0f32, PAL.highlight),
+        ("4 PLAYERS", &assets.sim4p, 580.0f32, PAL.propagated),
+        ("12 PLAYERS", &assets.sim12p, 1120.0f32, PAL.colors[0]),
     ];
 
     let pw = 520.0;
-    let ph = 556.0;
-    for (title, sub, sim, px, accent) in panels {
-        draw_panel(pm, px, 42.0, pw, ph, PAL.tile_body, Some(accent), p_in);
-        fonts.draw_text(
+    for (title, sim, px, accent) in panels {
+        draw_badge_centered(
             pm,
-            FontKind::DisplayBlack,
-            24.0,
-            1.0,
-            px + 24.0,
-            88.0,
-            TextAlign::Left,
+            fonts,
+            px + pw * 0.5,
+            48.0,
             title,
-            PAL.text_primary,
-            p_in,
-            None,
-            None,
-        );
-        fonts.draw_text(
-            pm,
-            FontKind::MonoBold,
-            13.0,
-            0.8,
-            px + 24.0,
-            112.0,
-            TextAlign::Left,
-            sub,
             accent,
+            PAL.ink,
+            20.0,
             p_in,
-            None,
-            None,
         );
 
         let b = final_bounds(&sim.history);
-        let cam = Camera::fit_bounds(b, 1.0, px + 18.0, 128.0, pw - 36.0, 400.0);
+        let cam = Camera::fit_bounds(b, 1.0, px + 14.0, 84.0, pw - 28.0, 444.0);
         let target_tiles = ((sim.history.len() as f32) * progress).round() as usize;
         let vis = target_tiles.max(1).min(sim.history.len());
         render_history_animated(
@@ -372,22 +400,20 @@ fn render_players_compare(pm: &mut Pixmap, fonts: &FontSet, assets: &KnobAssets,
             p_in,
         );
 
-        let comp = sim
-            .turns
-            .iter()
-            .find(|tf| tf.tiles_len >= vis)
-            .or_else(|| sim.turns.last())
-            .map(|tf| tf.compactness)
-            .unwrap_or(0.0);
+        let mut board = Board::new();
+        for pt in &sim.history[..vis] {
+            let _ = board.apply_move(&[(pt.coord, pt.tile)]);
+        }
+        let comp = board.structural_metrics().compactness;
         draw_badge_centered(
             pm,
             fonts,
             px + pw * 0.5,
-            564.0,
-            &format!("COMPACTNESS (4A/P): {comp:.2}"),
-            PAL.bg_base,
+            558.0,
+            &format!("4A/P: {comp:.2}"),
+            PAL.tile_body,
             PAL.text_primary,
-            14.0,
+            17.0,
             p_in,
         );
     }
@@ -395,111 +421,49 @@ fn render_players_compare(pm: &mut Pixmap, fonts: &FontSet, assets: &KnobAssets,
 
 fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    // Left: Lexicographic (creates 5-line)
-    draw_panel(
-        pm,
-        56.0,
-        56.0,
-        640.0,
-        608.0,
-        PAL.tile_body,
-        Some(PAL.contradiction),
-        p_in,
-    );
-    draw_panel(
-        pm,
-        744.0,
-        56.0,
-        640.0,
-        608.0,
-        PAL.tile_body,
-        Some(PAL.colors[3]),
-        p_in,
-    );
+    let TieBreakFixture {
+        base,
+        left_move,
+        right_move,
+    } = tiebreak_fixture();
 
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        26.0,
-        1.0,
-        90.0,
-        112.0,
-        TextAlign::Left,
-        "LEXICOGRAPHIC",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-    draw_badge(
+    draw_badge_centered(
         pm,
         fonts,
-        514.0,
-        82.0,
-        "TIE: +5 PTS",
-        PAL.bg_base,
-        PAL.highlight,
-        14.0,
-        p_in,
-    );
-
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        26.0,
-        1.0,
-        778.0,
-        112.0,
-        TextAlign::Left,
-        "AVOID 5-LINE",
+        360.0,
+        74.0,
+        "LEXICOGRAPHIC (+5)",
+        PAL.contradiction,
         PAL.text_primary,
+        20.0,
         p_in,
-        None,
-        None,
     );
-    draw_badge(
+    draw_badge_centered(
         pm,
         fonts,
-        1202.0,
-        82.0,
-        "TIE: +5 PTS",
-        PAL.bg_base,
-        PAL.highlight,
-        14.0,
+        1060.0,
+        74.0,
+        "AVOID 5-LINE (+5)",
+        PAL.colors[3],
+        PAL.ink,
+        20.0,
         p_in,
     );
 
-    let cs = 78.0;
-    let gap = 7.0;
-    let draw_base = |pm: &mut Pixmap, ox: f32, oy: f32| {
-        let base_row = [
-            Tile::new(Color::Red, Shape::Circle),
-            Tile::new(Color::Red, Shape::FourPointStar),
-            Tile::new(Color::Red, Shape::Diamond),
-            Tile::new(Color::Red, Shape::Square),
-        ];
-        for (i, &tile) in base_row.iter().enumerate() {
-            draw_tile_anim(
-                pm,
-                ox + i as f32 * (cs + gap),
-                oy,
-                cs,
-                tile,
-                RenderColorMode::Qwirkle,
-                0,
-                None,
-                1.0,
-                1.0,
-                0.0,
-                p_in,
-            );
-        }
+    let cs = 92.0;
+    let gap = 9.0;
+    let lx = 136.0;
+    let ly = 236.0;
+    let rx = 856.0;
+    let ry = 236.0;
+
+    for &(c, tile) in &base {
         draw_tile_anim(
             pm,
-            ox + cs + gap,
-            oy + cs + gap,
+            lx + c.x as f32 * (cs + gap),
+            ly + c.y as f32 * (cs + gap),
             cs,
-            Tile::new(Color::Blue, Shape::FourPointStar),
+            tile,
             RenderColorMode::Qwirkle,
             0,
             None,
@@ -510,10 +474,10 @@ fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         );
         draw_tile_anim(
             pm,
-            ox + cs + gap,
-            oy + 2.0 * (cs + gap),
+            rx + c.x as f32 * (cs + gap),
+            ry + c.y as f32 * (cs + gap),
             cs,
-            Tile::new(Color::Green, Shape::FourPointStar),
+            tile,
             RenderColorMode::Qwirkle,
             0,
             None,
@@ -522,27 +486,17 @@ fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             0.0,
             p_in,
         );
-    };
+    }
 
-    let lx = 152.0;
-    let ly = 264.0;
-    draw_base(pm, lx, ly);
-
-    let rx = 840.0;
-    let ry = 264.0;
-    draw_base(pm, rx, ry);
-
-    // Move placements at t=1.6
-    let mp = seg(t, 1.6, 2.15);
+    let mp = seg(t, 1.5, 2.05);
     if mp > 0.0 {
         let sc = spring_pop(mp);
-        // Left extends 4-line -> 5-line (danger!)
         draw_tile_anim(
             pm,
-            lx + 4.0 * (cs + gap),
-            ly,
+            lx + left_move.0.x as f32 * (cs + gap),
+            ly + left_move.0.y as f32 * (cs + gap),
             cs,
-            Tile::new(Color::Red, Shape::Clover),
+            left_move.1,
             RenderColorMode::Qwirkle,
             0,
             None,
@@ -551,13 +505,12 @@ fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             0.0,
             1.0,
         );
-        // Right plays safe perpendicular completion
         draw_tile_anim(
             pm,
-            rx + cs + gap,
-            ry + 3.0 * (cs + gap),
+            rx + right_move.0.x as f32 * (cs + gap),
+            ry + right_move.0.y as f32 * (cs + gap),
             cs,
-            Tile::new(Color::Yellow, Shape::FourPointStar),
+            right_move.1,
             RenderColorMode::Qwirkle,
             0,
             None,
@@ -568,9 +521,8 @@ fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         );
     }
 
-    let wp = ease_out_cubic(seg(t, 2.6, 3.1));
+    let wp = ease_out_cubic(seg(t, 2.5, 3.0));
     if wp > 0.01 {
-        // Left open 6th slot warning
         let tx = lx + 5.0 * (cs + gap);
         draw_cursor_frame(
             pm,
@@ -579,33 +531,32 @@ fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             cs,
             cs,
             PAL.contradiction,
-            4.5,
+            5.0,
             wp * (0.65 + 0.35 * (t * 6.0).sin().abs()),
         );
-        draw_warning_icon(pm, 128.0, 588.0, 50.0, wp);
+        draw_warning_icon(pm, 250.0, 562.0, 52.0, wp);
         draw_badge(
             pm,
             fonts,
-            174.0,
-            566.0,
-            "GIVES OPPONENT +12 QWIRKLE",
+            296.0,
+            540.0,
+            "+12 RISK",
             PAL.contradiction,
             PAL.text_primary,
-            15.0,
+            20.0,
             wp,
         );
 
-        // Right safe badge
-        draw_check_icon(pm, 816.0, 588.0, 48.0, PAL.colors[3], wp);
+        draw_check_icon(pm, 980.0, 562.0, 50.0, PAL.colors[3], wp);
         draw_badge(
             pm,
             fonts,
-            862.0,
-            566.0,
-            "SAFE: NO 5-LINE EXPOSED",
+            1026.0,
+            540.0,
+            "SAFE",
             PAL.colors[3],
             PAL.ink,
-            15.0,
+            20.0,
             wp,
         );
     }
@@ -613,106 +564,31 @@ fn render_tiebreak(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
 
 fn render_compactness(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        56.0,
-        46.0,
-        560.0,
-        508.0,
-        PAL.tile_body,
-        Some(PAL.colors[3]),
-        p_in,
-    );
-    draw_panel(
-        pm,
-        664.0,
-        46.0,
-        560.0,
-        508.0,
-        PAL.tile_body,
-        Some(PAL.colors[1]),
-        p_in,
-    );
+    let (compact, dendrite) = compactness_fixtures();
 
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        24.0,
-        1.0,
-        88.0,
-        96.0,
-        TextAlign::Left,
-        "COMPACT CLUSTER",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        24.0,
-        1.0,
-        696.0,
-        96.0,
-        TextAlign::Left,
-        "DENDRITIC BRANCH",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-
-    // 12 tiles in 4x3 compact block (P=14, A=12 -> 4A/P = 3.43)
-    let cs = 62.0;
-    let bx0 = 244.0;
-    let by0 = 212.0;
-    for r in 0..3 {
-        for c in 0..4 {
-            let idx = r * 4 + c;
-            let tp = seg(t, 0.3 + idx as f32 * 0.06, 0.6 + idx as f32 * 0.06);
-            draw_tile_anim(
-                pm,
-                bx0 + c as f32 * cs,
-                by0 + r as f32 * cs,
-                cs - 4.0,
-                Tile::new(Color::ALL[c % 6], Shape::ALL[r % 6]),
-                RenderColorMode::Qwirkle,
-                0,
-                None,
-                1.0,
-                spring_pop(tp),
-                0.0,
-                1.0,
-            );
-        }
+    let mut b_comp = Board::new();
+    for &(c, tile) in &compact {
+        b_comp.apply_move(&[(c, tile)]).unwrap();
     }
+    let m_comp = b_comp.structural_metrics();
 
-    // 12 tiles in cross/branch shape (P=26, A=12 -> 4A/P = 1.85)
-    let dendrite = [
-        (0, 0),
-        (1, 0),
-        (2, 0),
-        (3, 0),
-        (4, 0),
-        (5, 0),
-        (2, -1),
-        (2, 1),
-        (2, 2),
-        (4, -1),
-        (4, -2),
-        (1, -1),
-    ];
-    let dx0 = 788.0;
-    let dy0 = 286.0;
-    for (idx, &(cx, cy)) in dendrite.iter().enumerate() {
-        let tp = seg(t, 0.3 + idx as f32 * 0.06, 0.6 + idx as f32 * 0.06);
+    let mut b_dend = Board::new();
+    for &(c, tile) in &dendrite {
+        b_dend.apply_move(&[(c, tile)]).unwrap();
+    }
+    let m_dend = b_dend.structural_metrics();
+
+    let cs = 72.0;
+    let bx0 = 224.0;
+    let by0 = 162.0;
+    for (idx, &(c, tile)) in compact.iter().enumerate() {
+        let tp = seg(t, 0.25 + idx as f32 * 0.06, 0.55 + idx as f32 * 0.06);
         draw_tile_anim(
             pm,
-            dx0 + cx as f32 * cs,
-            dy0 + cy as f32 * cs,
+            bx0 + c.x as f32 * cs,
+            by0 + c.y as f32 * cs,
             cs - 4.0,
-            Tile::new(Color::ALL[idx % 6], Shape::ALL[(idx / 2) % 6]),
+            tile,
             RenderColorMode::Qwirkle,
             0,
             None,
@@ -723,8 +599,27 @@ fn render_compactness(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         );
     }
 
-    // Animated gold perimeter outline traces
-    let pp = ease_out_cubic(seg(t, 1.5, 2.3));
+    let dx0 = 758.0;
+    let dy0 = 246.0;
+    for (idx, &(c, tile)) in dendrite.iter().enumerate() {
+        let tp = seg(t, 0.25 + idx as f32 * 0.06, 0.55 + idx as f32 * 0.06);
+        draw_tile_anim(
+            pm,
+            dx0 + c.x as f32 * cs,
+            dy0 + c.y as f32 * cs,
+            cs - 4.0,
+            tile,
+            RenderColorMode::Qwirkle,
+            0,
+            None,
+            1.0,
+            spring_pop(tp),
+            0.0,
+            1.0,
+        );
+    }
+
+    let pp = ease_out_cubic(seg(t, 1.45, 2.25));
     if pp > 0.01 {
         draw_cursor_frame(
             pm,
@@ -733,106 +628,81 @@ fn render_compactness(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             4.0 * cs + 8.0,
             3.0 * cs + 8.0,
             PAL.colors[3],
-            4.5,
+            5.0,
             pp,
         );
-        // Show perimeter count dots along dendrite edge cells
-        for &(cx, cy) in &dendrite {
+        for &(c, _) in &dendrite {
             draw_cursor_frame(
                 pm,
-                dx0 + cx as f32 * cs - cs * 0.5,
-                dy0 + cy as f32 * cs - cs * 0.5,
+                dx0 + c.x as f32 * cs - cs * 0.5,
+                dy0 + c.y as f32 * cs - cs * 0.5,
                 cs,
                 cs,
                 PAL.colors[1],
-                2.5,
-                pp * 0.75,
+                3.0,
+                pp * 0.85,
             );
         }
     }
 
-    let mp = ease_out_cubic(seg(t, 2.4, 2.9));
+    let mp = ease_out_cubic(seg(t, 2.3, 2.8));
     if mp > 0.01 {
         draw_badge_centered(
             pm,
             fonts,
-            336.0,
-            464.0,
-            "AREA = 12   PERIM = 14",
-            PAL.bg_base,
-            PAL.text_muted,
-            14.0,
+            332.0,
+            446.0,
+            &format!("A={}  P={}", m_comp.tile_count, m_comp.perimeter),
+            PAL.tile_body,
+            PAL.text_primary,
+            17.0,
             mp,
         );
         draw_badge_centered(
             pm,
             fonts,
-            336.0,
-            508.0,
-            "4A / P = 3.43  (TIGHT)",
+            332.0,
+            502.0,
+            &format!("4A/P = {:.2}", m_comp.compactness),
             PAL.colors[3],
             PAL.ink,
-            17.0,
+            22.0,
             mp,
         );
 
         draw_badge_centered(
             pm,
             fonts,
-            944.0,
-            464.0,
-            "AREA = 12   PERIM = 24",
-            PAL.bg_base,
-            PAL.text_muted,
-            14.0,
+            938.0,
+            446.0,
+            &format!("A={}  P={}", m_dend.tile_count, m_dend.perimeter),
+            PAL.tile_body,
+            PAL.text_primary,
+            17.0,
             mp,
         );
         draw_badge_centered(
             pm,
             fonts,
-            944.0,
-            508.0,
-            "4A / P = 2.00  (BRANCHED)",
+            938.0,
+            502.0,
+            &format!("4A/P = {:.2}", m_dend.compactness),
             PAL.colors[1],
             PAL.ink,
-            17.0,
+            22.0,
             mp,
         );
     }
+    let _ = p_in;
 }
 
 fn render_dashboard_sliders(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        44.0,
-        36.0,
-        672.0,
-        468.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
 
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        26.0,
-        1.2,
-        78.0,
-        92.0,
-        TextAlign::Left,
-        "SOLVER KNOBS",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-
-    let s1 = ease_in_out_cubic(seg(t, 0.6, 1.9));
-    let s2 = ease_in_out_cubic(seg(t, 1.7, 3.0));
-    let s3 = ease_in_out_cubic(seg(t, 2.8, 4.0));
-    let tb_flip = t > 4.2;
+    let s1 = ease_in_out_cubic(seg(t, 0.5, 1.8));
+    let s2 = ease_in_out_cubic(seg(t, 1.6, 2.9));
+    let s3 = ease_in_out_cubic(seg(t, 2.7, 3.9));
+    let tb_flip = t > 4.1;
 
     let rows = [
         (
@@ -842,108 +712,117 @@ fn render_dashboard_sliders(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             PAL.highlight,
         ),
         (
-            "TOTAL STONES",
+            "STONES",
             format!("{:.0}", lerp(108.0, 2048.0, s2)),
             s2,
             PAL.propagated,
         ),
         (
-            "SWAP THRESHOLD",
+            "SWAP T",
             format!("T = {:.0}", lerp(0.0, 4.0, s3)),
             s3,
             PAL.colors[3],
         ),
     ];
 
+    let x0 = 48.0;
+    let track_w = 584.0;
     for (i, (label, val, frac, col)) in rows.iter().enumerate() {
-        let ry = 136.0 + i as f32 * 96.0;
-        fonts.draw_text(
+        let ry = 66.0 + i as f32 * 102.0;
+        draw_outlined_text(
             pm,
-            FontKind::MonoBold,
-            16.0,
+            fonts,
+            FontKind::DisplayBlack,
+            20.0,
             1.0,
-            78.0,
+            x0,
             ry,
             TextAlign::Left,
             label,
-            PAL.text_muted,
+            PAL.text_primary,
             p_in,
-            None,
-            None,
         );
-        fonts.draw_text(
+        draw_outlined_text(
             pm,
+            fonts,
             FontKind::MonoBold,
-            18.0,
+            20.0,
             0.8,
-            680.0,
+            x0 + track_w,
             ry,
             TextAlign::Right,
             val,
             *col,
             p_in,
-            None,
-            None,
         );
         let track_y = ry + 18.0;
-        let track_w = 602.0;
-        draw_panel(pm, 78.0, track_y, track_w, 16.0, PAL.bg_base, None, p_in);
-        if let Some(fill) =
-            Rect::from_xywh(80.0, track_y + 2.0, ((track_w - 4.0) * frac).max(1.0), 12.0)
-        {
+        draw_panel(pm, x0, track_y, track_w, 18.0, PAL.bg_base, None, p_in);
+        if let Some(fill) = Rect::from_xywh(
+            x0 + 2.0,
+            track_y + 2.0,
+            ((track_w - 4.0) * frac).max(1.0),
+            14.0,
+        ) {
             pm.fill_rect(fill, &fill_paint(*col, p_in), Transform::identity(), None);
         }
-        let thumb_x = 78.0 + track_w * frac - 10.0;
+        let thumb_x = x0 + track_w * frac - 11.0;
         draw_panel(
             pm,
             thumb_x,
             track_y - 8.0,
-            20.0,
-            32.0,
+            22.0,
+            34.0,
             PAL.text_primary,
             None,
             p_in,
         );
     }
 
-    fonts.draw_text(
+    draw_outlined_text(
         pm,
-        FontKind::MonoBold,
-        16.0,
+        fonts,
+        FontKind::DisplayBlack,
+        20.0,
         1.0,
-        78.0,
-        434.0,
+        x0,
+        396.0,
         TextAlign::Left,
         "TIE-BREAK",
-        PAL.text_muted,
+        PAL.text_primary,
         p_in,
-        None,
-        None,
     );
-    let lex_bg = if tb_flip { PAL.bg_base } else { PAL.highlight };
+    let lex_bg = if tb_flip {
+        PAL.tile_body
+    } else {
+        PAL.highlight
+    };
     let lex_fg = if tb_flip { PAL.text_muted } else { PAL.ink };
-    let av_bg = if tb_flip { PAL.colors[3] } else { PAL.bg_base };
+    let av_bg = if tb_flip {
+        PAL.colors[3]
+    } else {
+        PAL.tile_body
+    };
     let av_fg = if tb_flip { PAL.ink } else { PAL.text_muted };
     draw_badge(
         pm,
         fonts,
         240.0,
-        412.0,
+        370.0,
         "LEXICOGRAPHIC",
         lex_bg,
         lex_fg,
-        14.0,
+        16.0,
         p_in,
     );
     draw_badge(
         pm,
         fonts,
         466.0,
-        412.0,
+        370.0,
         "AVOID 5-LINE",
         av_bg,
         av_fg,
-        14.0,
+        16.0,
         p_in,
     );
 }

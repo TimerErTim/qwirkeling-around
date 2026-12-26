@@ -1,17 +1,18 @@
-//! Chapter 04: Wave Function Collapse (WFC) concepts and comparisons (skipping backtrack deep-dive).
+//! Chapter 04: Floating Wave Function Collapse visuals & real `propagate()` walkthroughs.
 
 use qwirkle_core::{
     Bounds, CellDomainDelta, Color, Coord, GenerationEvent, Shape, Tile, TileMask, WfcOutcome,
 };
 use qwirkle_render::RenderColorMode;
-use qwirkle_wfc::{WfcConfig, WfcGenerator, WfcSelectionMode};
+use qwirkle_wfc::{WfcConfig, WfcGenerator, WfcGrid, WfcSelectionMode, propagate};
 use tiny_skia::{Pixmap, Rect, Transform};
 
 use qwirkle_render::raster::fill_paint;
 
 use crate::canvas::{
-    Camera, PAL, draw_badge, draw_badge_centered, draw_cursor_frame, draw_panel,
-    draw_qwirkle_rail_line, draw_tile_anim, draw_wfc_cell, render_history_animated,
+    Camera, PAL, draw_badge, draw_badge_centered, draw_cursor_frame, draw_outlined_text,
+    draw_panel, draw_qwirkle_rail, draw_qwirkle_rail_line, draw_tile_anim, draw_wfc_cell,
+    render_history_animated,
 };
 use crate::easing::{clamp01, ease_out_cubic, seg, spring_pop};
 use crate::encoder::ClipSpec;
@@ -67,7 +68,7 @@ impl PrecomputedWfc {
         let mut qwirkles_total = 0u32;
 
         let mut tiles_placed_running = 0usize;
-        let mut process_step = |ev: GenerationEvent, grid: &qwirkle_wfc::WfcGrid| {
+        let mut process_step = |ev: GenerationEvent, grid: &WfcGrid| {
             if let GenerationEvent::WfcStep {
                 step_index,
                 coord,
@@ -89,6 +90,16 @@ impl PrecomputedWfc {
                             }
                             cur_step_map[idx] = step_index;
                         }
+                    }
+                    // Immediately store post-contradiction keyframe so `state_at` never replays stale deltas.
+                    let s_len = steps.len();
+                    if let Some(last) = keyframes.last_mut()
+                        && last.0 == s_len
+                    {
+                        last.1 = cur_masks.clone();
+                        last.2 = cur_step_map.clone();
+                    } else {
+                        keyframes.push((s_len, cur_masks.clone(), cur_step_map.clone()));
                     }
                     return;
                 }
@@ -177,6 +188,67 @@ impl PrecomputedWfc {
     }
 }
 
+/// Real `qwirkle_wfc::propagate()` sequence for the 8x3 walkthrough.
+pub struct PropagateWalkthrough {
+    pub stages: Vec<(WfcGrid, Option<Coord>, Vec<Coord>)>,
+}
+
+pub fn build_propagate_walkthrough() -> PropagateWalkthrough {
+    let mut grid = WfcGrid::new(8, 3);
+    let mut stages = vec![(grid.clone(), None, Vec::new())];
+    let sequence = [
+        (Coord::new(3, 1), Tile::new(Color::Red, Shape::Circle)),
+        (Coord::new(4, 1), Tile::new(Color::Red, Shape::Square)),
+        (Coord::new(2, 1), Tile::new(Color::Red, Shape::Diamond)),
+        (
+            Coord::new(5, 1),
+            Tile::new(Color::Red, Shape::FourPointStar),
+        ),
+        (
+            Coord::new(1, 1),
+            Tile::new(Color::Red, Shape::EightPointStar),
+        ),
+        (Coord::new(6, 1), Tile::new(Color::Red, Shape::Clover)),
+    ];
+    for (coord, tile) in sequence {
+        grid.set(coord, TileMask::from_tile(tile));
+        let changed = propagate(&mut grid, &[coord]).expect("legal walkthrough propagation");
+        let prop: Vec<Coord> = changed.into_iter().filter(|&c| c != coord).collect();
+        stages.push((grid.clone(), Some(coord), prop));
+    }
+    PropagateWalkthrough { stages }
+}
+
+/// Real 5x5 `WfcGrid` entropy fixture where `(0, 1)` is the true minimum (`2` legal tiles).
+pub fn build_entropy_fixture() -> (WfcGrid, WfcGrid, Coord) {
+    let mut before = WfcGrid::new(5, 5);
+    let preset = [
+        (Coord::new(1, 1), Tile::new(Color::Red, Shape::Circle)),
+        (Coord::new(2, 1), Tile::new(Color::Red, Shape::Square)),
+        (Coord::new(3, 1), Tile::new(Color::Red, Shape::Diamond)),
+        (
+            Coord::new(4, 1),
+            Tile::new(Color::Red, Shape::FourPointStar),
+        ),
+        (Coord::new(2, 2), Tile::new(Color::Blue, Shape::Square)),
+    ];
+    let mut coords = Vec::new();
+    for (c, t) in preset {
+        before.set(c, TileMask::from_tile(t));
+        coords.push(c);
+    }
+    propagate(&mut before, &coords).expect("valid entropy fixture");
+
+    let target = Coord::new(0, 1);
+    let mut after = before.clone();
+    after.set(
+        target,
+        TileMask::from_tile(Tile::new(Color::Red, Shape::Clover)),
+    );
+    propagate(&mut after, &[target]).expect("valid target collapse");
+    (before, after, target)
+}
+
 pub enum WfcScene {
     Superposition37,
     CollapsePropagateCloseup,
@@ -190,6 +262,10 @@ pub enum WfcScene {
 }
 
 pub struct WfcAssets {
+    pub walkthrough: PropagateWalkthrough,
+    pub entropy_before: WfcGrid,
+    pub entropy_after: WfcGrid,
+    pub entropy_target: Coord,
     pub global16: PrecomputedWfc,
     pub frontier16: PrecomputedWfc,
     pub affinity16: PrecomputedWfc,
@@ -203,7 +279,13 @@ pub struct WfcAssets {
 
 impl WfcAssets {
     pub fn build() -> Self {
+        let walkthrough = build_propagate_walkthrough();
+        let (entropy_before, entropy_after, entropy_target) = build_entropy_fixture();
         Self {
+            walkthrough,
+            entropy_before,
+            entropy_after,
+            entropy_target,
             global16: PrecomputedWfc::generate(
                 16,
                 16,
@@ -280,12 +362,13 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "01_wfc_superposition_37states".into(),
                 chapter: "04_wfc".into(),
                 filename: "01_wfc_superposition_37states.webm".into(),
-                title: "WFC Superposition (37 States)".into(),
-                description: "Magnified cell containing all 36 tiles + Empty (u64 bitmask) collapsing to one tile.".into(),
-                detail_level: "detailed".into(),
+                title: "WFC 37 States".into(),
+                description: "Floating superposition cell (36 tiles + Empty) snapping to 1 tile."
+                    .into(),
+                detail_level: "medium".into(),
                 script_beat: "Introduce WFC state space".into(),
-                width: 1280,
-                height: 720,
+                width: 1160,
+                height: 660,
                 fps: 60,
                 duration_secs: 8.0,
                 preview_t_frac: 0.36,
@@ -297,15 +380,16 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "02_wfc_collapse_and_propagate_closeup".into(),
                 chapter: "04_wfc".into(),
                 filename: "02_wfc_collapse_and_propagate_closeup.webm".into(),
-                title: "Collapse & Propagate Walkthrough".into(),
-                description: "5x5 magnified grid showing Red Circle -> 10 symbols -> Red Square -> axis lock -> sealed Empty.".into(),
+                title: "Collapse & Propagate (Real WFC)".into(),
+                description:
+                    "Real 8x3 WfcGrid propagate(): 10 legal -> axis lock 4 -> sealed Empty.".into(),
                 detail_level: "detailed".into(),
-                script_beat: "How constraint propagation works".into(),
-                width: 1280,
-                height: 780,
+                script_beat: "Constraint propagation walkthrough".into(),
+                width: 1440,
+                height: 620,
                 fps: 60,
                 duration_secs: 11.0,
-                preview_t_frac: 0.56,
+                preview_t_frac: 0.44,
             },
             WfcScene::CollapsePropagateCloseup,
         ),
@@ -314,15 +398,16 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "03_wfc_entropy_selection".into(),
                 chapter: "04_wfc".into(),
                 filename: "03_wfc_entropy_selection.webm".into(),
-                title: "Lowest-Entropy Selection (H = 2)".into(),
-                description: "5x4 grid showing candidate counts; gold scanner picks lowest entropy H=2 and collapses it.".into(),
+                title: "Min Entropy Selection (2)".into(),
+                description: "Real 5x5 WfcGrid showing exact candidate counts; collapses 2 first."
+                    .into(),
                 detail_level: "medium".into(),
-                script_beat: "Why WFC picks the most constrained cell".into(),
-                width: 1120,
-                height: 720,
+                script_beat: "Lowest-entropy heuristic".into(),
+                width: 960,
+                height: 760,
                 fps: 60,
                 duration_secs: 7.5,
-                preview_t_frac: 0.52,
+                preview_t_frac: 0.50,
             },
             WfcScene::EntropySelection,
         ),
@@ -331,12 +416,13 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "04_wfc_global_vs_frontier".into(),
                 chapter: "04_wfc".into(),
                 filename: "04_wfc_global_vs_frontier.webm".into(),
-                title: "Global vs Frontier Selection".into(),
-                description: "Side-by-side 16x16 WFC: scattered global nucleation vs connected frontier growth.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Compare WFC selection modes".into(),
+                title: "Global vs Frontier".into(),
+                description: "Floating 16x16 WFC comparing Global vs Frontier collapse order."
+                    .into(),
+                detail_level: "medium".into(),
+                script_beat: "WFC selection mode".into(),
                 width: 1520,
-                height: 760,
+                height: 700,
                 fps: 30,
                 duration_secs: 11.0,
                 preview_t_frac: 0.65,
@@ -348,12 +434,12 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "05_wfc_uniform_vs_affinity".into(),
                 chapter: "04_wfc".into(),
                 filename: "05_wfc_uniform_vs_affinity.webm".into(),
-                title: "Uniform vs Affinity Guide".into(),
-                description: "Side-by-side 16x16 Frontier WFC showing how line/Qwirkle bonuses boost structure.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Biasing WFC probability weights".into(),
+                title: "Uniform vs Affinity".into(),
+                description: "Floating 16x16 WFC comparing flat odds vs line/Qwirkle bias.".into(),
+                detail_level: "medium".into(),
+                script_beat: "WFC probability bias".into(),
                 width: 1520,
-                height: 760,
+                height: 700,
                 fps: 30,
                 duration_secs: 11.0,
                 preview_t_frac: 0.85,
@@ -365,12 +451,12 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "06_wfc_empty_weight_spectrum".into(),
                 chapter: "04_wfc".into(),
                 filename: "06_wfc_empty_weight_spectrum.webm".into(),
-                title: "Empty Weight Spectrum (0.8 / 3.0 / 10.0)".into(),
-                description: "Three 14x14 Frontier Affinity WFC grids from dense walls to sparse islands.".into(),
+                title: "Empty Weight (0.8 / 3.0 / 10.0)".into(),
+                description: "Three floating 14x14 WFC grids across empty-weight density.".into(),
                 detail_level: "medium".into(),
-                script_beat: "Density knob in WFC".into(),
+                script_beat: "WFC density knob".into(),
                 width: 1680,
-                height: 580,
+                height: 540,
                 fps: 30,
                 duration_secs: 9.0,
                 preview_t_frac: 0.88,
@@ -382,8 +468,9 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "07_wfc_hero_24x24_closeup".into(),
                 chapter: "04_wfc".into(),
                 filename: "07_wfc_hero_24x24_closeup.webm".into(),
-                title: "Hero 24x24 Frontier WFC".into(),
-                description: "High-detail 24x24 Frontier Affinity WFC showing crisp miniature shape symbols along the frontier.".into(),
+                title: "Hero 24x24 WFC".into(),
+                description: "Floating 24x24 Frontier Affinity WFC with crisp frontier symbols."
+                    .into(),
                 detail_level: "detailed".into(),
                 script_beat: "Hero WFC showcase".into(),
                 width: 1080,
@@ -399,10 +486,10 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "08_wfc_hero_48x48_macro".into(),
                 chapter: "04_wfc".into(),
                 filename: "08_wfc_hero_48x48_macro.webm".into(),
-                title: "Macro 48x48 WFC Tapestry".into(),
-                description: "Large-scale 48x48 organic Qwirkle tapestry expanding smoothly with minimal HUD.".into(),
+                title: "Macro 48x48 WFC".into(),
+                description: "Pure floating 48x48 organic WFC tapestry (zero text).".into(),
                 detail_level: "minimal".into(),
-                script_beat: "Big WFC result shot".into(),
+                script_beat: "Big WFC result".into(),
                 width: 1080,
                 height: 1080,
                 fps: 30,
@@ -416,12 +503,12 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
                 id: "09_solver_vs_wfc_side_by_side".into(),
                 chapter: "04_wfc".into(),
                 filename: "09_solver_vs_wfc_side_by_side.webm".into(),
-                title: "Greedy Solver vs WFC Showdown".into(),
-                description: "Simultaneous side-by-side comparison of unbounded greedy solver vs constraint-based WFC.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Bridge between Solver and WFC".into(),
+                title: "Solver vs WFC".into(),
+                description: "Floating side-by-side greedy solver vs WFC.".into(),
+                detail_level: "medium".into(),
+                script_beat: "Bridge Solver and WFC".into(),
                 width: 1600,
-                height: 800,
+                height: 760,
                 fps: 30,
                 duration_secs: 11.0,
                 preview_t_frac: 0.85,
@@ -434,19 +521,18 @@ pub fn clips() -> Vec<(ClipSpec, WfcScene)> {
 pub fn render(scene: &WfcScene, pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t: f32) {
     match scene {
         WfcScene::Superposition37 => render_superposition_37(pm, fonts, t),
-        WfcScene::CollapsePropagateCloseup => render_collapse_propagate(pm, fonts, t),
-        WfcScene::EntropySelection => render_entropy_selection(pm, fonts, t),
+        WfcScene::CollapsePropagateCloseup => render_collapse_propagate(pm, fonts, assets, t),
+        WfcScene::EntropySelection => render_entropy_selection(pm, fonts, assets, t),
         WfcScene::GlobalVsFrontier => render_two_wfc(
             pm,
             fonts,
             &assets.global16,
             &assets.frontier16,
-            "GLOBAL MIN-ENTROPY",
-            "SCATTERED NUCLEATION",
-            "FRONTIER MIN-ENTROPY",
-            "CONNECTED CRYSTAL",
+            "GLOBAL",
+            "FRONTIER",
             PAL.propagated,
             PAL.highlight,
+            false,
             11.0,
             t,
         ),
@@ -455,64 +541,29 @@ pub fn render(scene: &WfcScene, pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAs
             fonts,
             &assets.frontier16,
             &assets.affinity16,
-            "UNIFORM GUIDE",
-            "EQUAL TILE ODDS",
-            "AFFINITY GUIDE",
-            "LINE + QWIRKLE BONUS",
+            "UNIFORM",
+            "AFFINITY",
             PAL.anchor,
             PAL.colors[3],
+            true,
             11.0,
             t,
         ),
         WfcScene::EmptyWeightSpectrum => render_empty_spectrum(pm, fonts, assets, t),
-        WfcScene::Hero24x24 => render_hero_wfc(
-            pm,
-            fonts,
-            &assets.hero24,
-            "WFC // 24x24 FRONTIER AFFINITY",
-            false,
-            t,
-        ),
-        WfcScene::Hero48x48 => render_hero_wfc(pm, fonts, &assets.hero48, "48x48 WFC", true, t),
+        WfcScene::Hero24x24 => render_hero_wfc(pm, fonts, &assets.hero24, false, t),
+        WfcScene::Hero48x48 => render_hero_wfc(pm, fonts, &assets.hero48, true, t),
         WfcScene::SolverVsWfc => render_solver_vs_wfc(pm, fonts, assets, t),
     }
 }
 
 fn render_superposition_37(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        80.0,
-        46.0,
-        1120.0,
-        628.0,
-        PAL.tile_body,
-        Some(PAL.propagated),
-        p_in,
-    );
-
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        30.0,
-        1.2,
-        120.0,
-        102.0,
-        TextAlign::Left,
-        "ONE WFC CELL = 37 POSSIBLE STATES",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-
-    let cell_x = 180.0;
-    let cell_y = 148.0;
+    let cell_x = 120.0;
+    let cell_y = 96.0;
     let cell_s = 468.0;
 
     let collapse_p = seg(t, 4.4, 5.1);
     if collapse_p <= 0.01 {
-        // Superposition cell showing all 36 colored shapes + blinking scan
         draw_panel(
             pm,
             cell_x,
@@ -529,7 +580,7 @@ fn render_superposition_37(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         let gy0 = cell_y + (cell_s - (6.0 * cs + 5.0 * gap)) * 0.5;
         for (r, &color) in Color::ALL.iter().enumerate() {
             for (c, &shape) in Shape::ALL.iter().enumerate() {
-                let d = 0.25 + (r + c) as f32 * 0.05;
+                let d = 0.2 + (r + c) as f32 * 0.05;
                 let tp = seg(t, d, d + 0.35);
                 let shimmer = 0.72 + 0.28 * ((t * 4.0) + (r * 3 + c) as f32 * 0.45).sin();
                 draw_tile_anim(
@@ -549,7 +600,6 @@ fn render_superposition_37(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             }
         }
     } else {
-        // Snapped collapsed tile!
         let sc = spring_pop(collapse_p);
         let glow_a = 1.0 - seg(t, 5.2, 6.2) * 0.35;
         draw_cursor_frame(
@@ -566,7 +616,7 @@ fn render_superposition_37(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             pm,
             cell_x + cell_s * 0.5,
             cell_y + cell_s * 0.5,
-            340.0,
+            352.0,
             Tile::new(Color::Green, Shape::EightPointStar),
             RenderColorMode::Qwirkle,
             0,
@@ -578,116 +628,88 @@ fn render_superposition_37(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         );
     }
 
-    // Right column: breakdown cards
-    let r_x = 716.0;
+    let r_x = 678.0;
+    let c1 = ease_out_cubic(seg(t, 0.45, 0.85));
     draw_panel(
         pm,
         r_x,
-        166.0,
-        426.0,
         126.0,
-        PAL.bg_base,
+        360.0,
+        120.0,
+        PAL.tile_body,
         Some(PAL.highlight),
-        ease_out_cubic(seg(t, 0.5, 0.9)),
+        c1,
+    );
+    draw_outlined_text(
+        pm,
+        fonts,
+        FontKind::DisplayBlack,
+        48.0,
+        1.0,
+        r_x + 30.0,
+        204.0,
+        TextAlign::Left,
+        "36",
+        PAL.highlight,
+        c1,
     );
     fonts.draw_text(
         pm,
         FontKind::DisplayBlack,
-        42.0,
+        24.0,
         1.0,
-        r_x + 28.0,
-        232.0,
+        r_x + 128.0,
+        198.0,
         TextAlign::Left,
-        "36",
-        PAL.highlight,
-        p_in,
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        18.0,
-        0.8,
-        r_x + 118.0,
-        224.0,
-        TextAlign::Left,
-        "QWIRKLE TILES",
+        "TILES",
         PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        14.0,
-        0.6,
-        r_x + 118.0,
-        254.0,
-        TextAlign::Left,
-        "BITS 0..35 IN u64 MASK",
-        PAL.text_muted,
-        p_in,
+        c1,
         None,
         None,
     );
 
+    let c2 = ease_out_cubic(seg(t, 1.25, 1.65));
     draw_panel(
         pm,
         r_x,
-        318.0,
-        426.0,
-        126.0,
-        PAL.bg_base,
+        282.0,
+        360.0,
+        120.0,
+        PAL.tile_body,
         Some(PAL.anchor),
-        ease_out_cubic(seg(t, 1.3, 1.7)),
+        c2,
     );
     draw_wfc_cell(
         pm,
-        r_x + 24.0,
-        356.0,
+        r_x + 28.0,
+        316.0,
         66.0,
         TileMask(TileMask::EMPTY_BIT),
         true,
         0,
         1.0,
-        ease_out_cubic(seg(t, 1.4, 1.8)),
+        c2,
         true,
     );
     fonts.draw_text(
         pm,
-        FontKind::MonoBold,
-        18.0,
-        0.8,
-        r_x + 118.0,
-        376.0,
+        FontKind::DisplayBlack,
+        24.0,
+        1.0,
+        r_x + 128.0,
+        358.0,
         TextAlign::Left,
-        "+1 EMPTY STATE",
+        "+1 EMPTY",
         PAL.text_primary,
-        ease_out_cubic(seg(t, 1.4, 1.8)),
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        14.0,
-        0.6,
-        r_x + 118.0,
-        406.0,
-        TextAlign::Left,
-        "BIT 36 (CELL CAN BE BLANK)",
-        PAL.text_muted,
-        ease_out_cubic(seg(t, 1.4, 1.8)),
+        c2,
         None,
         None,
     );
 
     let bot_txt = if collapse_p > 0.05 {
-        "COLLAPSED -> 1 CHOSEN TILE"
+        "1 TILE"
     } else {
-        "TOTAL = 37 BITS  (FITS IN u64)"
+        "37 STATES"
     };
     let bot_col = if collapse_p > 0.05 {
         PAL.colors[3]
@@ -697,300 +719,207 @@ fn render_superposition_37(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     draw_badge_centered(
         pm,
         fonts,
-        r_x + 213.0,
-        522.0,
+        r_x + 180.0,
+        494.0,
         bot_txt,
         bot_col,
         PAL.ink,
-        17.0,
-        ease_out_cubic(seg(t, 2.2, 2.7)),
+        28.0,
+        ease_out_cubic(seg(t, 2.0, 2.5)),
     );
 }
 
-fn render_collapse_propagate(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
+fn render_collapse_propagate(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        64.0,
-        42.0,
-        1152.0,
-        696.0,
-        PAL.tile_body,
-        Some(PAL.propagated),
-        p_in,
-    );
+    let cs = 158.0;
+    let gx0 = (1440.0 - 8.0 * cs) * 0.5;
+    let gy0 = 104.0;
 
-    // 5x5 grid centered left-ish, narration panel on right
-    let cs = 112.0;
-    let gx0 = 108.0;
-    let gy0 = 152.0;
-
-    let phase = if t < 1.8 {
-        0 // All unconstrained
-    } else if t < 4.2 {
-        1 // Center collapses Red Circle -> 4 neighbors constrained (10)
-    } else if t < 6.8 {
-        2 // Right neighbor collapses Red Square -> row locked to 4 Red shapes
+    let stage_idx = if t < 1.5 {
+        0
+    } else if t < 3.8 {
+        1
+    } else if t < 6.4 {
+        2
+    } else if t < 7.0 {
+        3
+    } else if t < 7.6 {
+        4
+    } else if t < 8.2 {
+        5
     } else {
-        3 // Sealed empty end-cap demonstration
+        6
     };
 
-    let header = match phase {
-        0 => "STEP 1: ALL CELLS UNCONSTRAINED (36/36)",
-        1 => "STEP 2: COLLAPSE -> PROPAGATE (10 LEGAL)",
-        2 => "STEP 3: 2ND TILE LOCKS AXIS (4 RED LEFT)",
-        _ => "STEP 4: LENGTH 6 SEALS ENDS EMPTY",
+    let (label, pill_col) = match stage_idx {
+        0 => ("UNCONSTRAINED", PAL.tile_body),
+        1 => ("PROPAGATE (10 LEGAL)", PAL.propagated),
+        2 => ("AXIS LOCK (4 RED)", PAL.highlight),
+        6 => ("LENGTH 6 -> SEAL ENDS", PAL.highlight),
+        _ => ("EXTENDING LINE", PAL.colors[0]),
     };
-    draw_badge(
-        pm,
-        fonts,
-        108.0,
-        74.0,
-        header,
-        if phase == 0 {
-            PAL.bg_base
-        } else {
-            PAL.highlight
-        },
-        if phase == 0 {
-            PAL.text_primary
-        } else {
-            PAL.ink
-        },
-        17.0,
-        p_in,
-    );
+    let fg = if stage_idx == 0 || matches!(stage_idx, 3..=5) {
+        PAL.text_primary
+    } else {
+        PAL.ink
+    };
+    draw_badge_centered(pm, fonts, 720.0, 52.0, label, pill_col, fg, 22.0, p_in);
 
-    let red_circle = Tile::new(Color::Red, Shape::Circle);
-    let red_square = Tile::new(Color::Red, Shape::Square);
-    let ten_mask =
-        TileMask((TileMask::SAME_COLOR[0].0 | TileMask::SAME_SHAPE[0].0) & !red_circle.bit());
-    let four_red_mask = TileMask(TileMask::SAME_COLOR[0].0 & !red_circle.bit() & !red_square.bit());
+    let (grid, focus, prop) = &assets.walkthrough.stages[stage_idx];
+    let stage_t = match stage_idx {
+        0 => 1.0,
+        1 => seg(t, 1.5, 1.95),
+        2 => seg(t, 3.8, 4.25),
+        3 => seg(t, 6.4, 6.75),
+        4 => seg(t, 7.0, 7.35),
+        5 => seg(t, 7.6, 7.95),
+        _ => seg(t, 8.2, 8.55),
+    };
 
-    for r in 0..5i32 {
-        for c in 0..5i32 {
-            let x = gx0 + c as f32 * cs;
-            let y = gy0 + r as f32 * cs;
-            let mut mask = TileMask::ALL_STATES;
-            let mut collapsed = false;
-            let mut cursor = None;
-            let mut sc = 1.0;
-
-            if phase >= 1 && r == 2 && c == 2 {
-                mask = TileMask::from_tile(red_circle);
-                collapsed = true;
-                sc = spring_pop(seg(t, 1.8, 2.25));
-                if phase == 1 {
-                    cursor = Some(PAL.highlight);
-                }
-            } else if phase == 1
-                && ((r == 2 && (c == 1 || c == 3)) || (c == 2 && (r == 1 || r == 3)))
-            {
-                mask = ten_mask;
-                cursor = Some(PAL.propagated);
-            } else if phase >= 2 {
-                if r == 2 && c == 3 {
-                    mask = TileMask::from_tile(red_square);
-                    collapsed = true;
-                    sc = spring_pop(seg(t, 4.2, 4.65));
-                    if phase == 2 {
-                        cursor = Some(PAL.highlight);
-                    }
-                } else if r == 2 && (c == 0 || c == 1 || c == 4) {
-                    mask = four_red_mask;
-                    if phase == 2 {
-                        cursor = Some(PAL.propagated);
-                    }
-                } else if c == 2 && (r == 1 || r == 3) {
-                    mask = ten_mask;
-                } else if c == 3 && (r == 1 || r == 3) {
-                    mask = TileMask(
-                        (TileMask::SAME_COLOR[0].0 | TileMask::SAME_SHAPE[3].0) & !red_square.bit(),
-                    );
-                }
-                if phase == 3 && r == 2 && c == 0 {
-                    mask = TileMask(TileMask::EMPTY_BIT);
-                    collapsed = true;
-                    cursor = Some(PAL.anchor);
-                }
-                if phase == 3 && r == 2 && c == 4 {
-                    mask = TileMask(TileMask::EMPTY_BIT);
-                    collapsed = true;
-                    cursor = Some(PAL.anchor);
-                }
-            }
-
-            draw_wfc_cell(pm, x, y, cs, mask, collapsed, 0, sc, p_in, true);
-            if let Some(col) = cursor {
-                draw_cursor_frame(pm, x + 2.0, y + 2.0, cs - 4.0, cs - 4.0, col, 4.0, p_in);
-            }
+    for y in 0..3i32 {
+        for x in 0..8i32 {
+            let c = Coord::new(x, y);
+            let mask = grid.get(c);
+            let collapsed = mask.is_collapsed();
+            let sc = if Some(c) == *focus {
+                spring_pop(stage_t)
+            } else {
+                1.0
+            };
+            draw_wfc_cell(
+                pm,
+                gx0 + x as f32 * cs,
+                gy0 + y as f32 * cs,
+                cs,
+                mask,
+                collapsed,
+                stage_idx,
+                sc,
+                p_in,
+                true,
+            );
         }
     }
 
-    // Right-side concise narration stack
-    let nx = 716.0;
-    let cards = [
-        (
-            0.2,
-            160.0,
-            "GOLD CURSOR",
-            "Cell collapsed this step",
+    for &pc in prop {
+        let m = grid.get(pc);
+        let col = if m.is_collapsed() && m.single_tile().is_none() {
+            PAL.anchor
+        } else {
+            PAL.propagated
+        };
+        draw_cursor_frame(
+            pm,
+            gx0 + pc.x as f32 * cs + 2.0,
+            gy0 + pc.y as f32 * cs + 2.0,
+            cs - 4.0,
+            cs - 4.0,
+            col,
+            5.0,
+            p_in,
+        );
+    }
+    if let Some(fc) = *focus {
+        draw_cursor_frame(
+            pm,
+            gx0 + fc.x as f32 * cs + 2.0,
+            gy0 + fc.y as f32 * cs + 2.0,
+            cs - 4.0,
+            cs - 4.0,
             PAL.highlight,
-        ),
-        (
-            1.8,
-            286.0,
-            "CYAN PROPAGATION",
-            "Neighbors pruned to legal shapes",
-            PAL.propagated,
-        ),
-        (
-            4.2,
-            412.0,
-            "AXIS LOCK",
-            "2 tiles lock color OR shape",
-            PAL.colors[0],
-        ),
-        (
-            6.8,
-            538.0,
-            "SEALED EMPTY (X)",
-            "End-caps blocked from growing",
-            PAL.anchor,
-        ),
-    ];
-    for (ct, cy, title, desc, accent) in cards {
-        let a = ease_out_cubic(seg(t, ct, ct + 0.4));
-        let dim = if t >= ct { 1.0 } else { 0.25 };
-        draw_panel(
-            pm,
-            nx,
-            cy,
-            452.0,
-            102.0,
-            PAL.bg_base,
-            Some(accent),
-            p_in * dim,
+            5.5,
+            p_in,
         );
-        fonts.draw_text(
+    }
+    if stage_idx == 6 {
+        let qa = ease_out_cubic(seg(t, 8.35, 8.85));
+        draw_qwirkle_rail(
             pm,
-            FontKind::DisplayBlack,
-            20.0,
-            0.8,
-            nx + 24.0,
-            cy + 44.0,
-            TextAlign::Left,
-            title,
-            accent,
-            p_in * a.max(0.25),
-            None,
-            None,
-        );
-        fonts.draw_text(
-            pm,
-            FontKind::MonoBold,
-            15.0,
-            0.5,
-            nx + 24.0,
-            cy + 78.0,
-            TextAlign::Left,
-            desc,
-            PAL.text_primary,
-            p_in * a.max(0.25),
-            None,
-            None,
+            gx0 + cs - 5.0,
+            gy0 + cs - 5.0,
+            6.0 * cs + 10.0,
+            cs + 10.0,
+            cs,
+            qa,
         );
     }
 }
 
-fn render_entropy_selection(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
+fn render_entropy_selection(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        64.0,
-        42.0,
-        992.0,
-        636.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        28.0,
-        1.2,
-        104.0,
-        98.0,
-        TextAlign::Left,
-        "PICK LOWEST ENTROPY FIRST",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-
-    // 5x4 grid with explicit candidate numbers
-    let cs = 112.0;
+    let cs = 114.0;
     let gap = 12.0;
-    let gx0 = 256.0;
-    let gy0 = 148.0;
-    let counts = [
-        [36, 10, 36, 10, 36],
-        [10, 4, 10, 2, 10],
-        [36, 10, 4, 10, 36],
-        [36, 36, 10, 36, 36],
-    ];
-    let target = (3usize, 1usize); // H=2 cell!
-    let collapsed_at = seg(t, 4.1, 4.6);
+    let total = 5.0 * cs + 4.0 * gap;
+    let gx0 = (960.0 - total) * 0.5;
+    let gy0 = 104.0;
 
-    for (r, row) in counts.iter().enumerate() {
-        for (c, &cnt) in row.iter().enumerate() {
-            let x = gx0 + c as f32 * (cs + gap);
-            let y = gy0 + r as f32 * (cs + gap);
-            let is_target = (c, r) == target;
-            if is_target && collapsed_at > 0.01 {
+    let collapsed_at = seg(t, 4.1, 4.6);
+    let grid = if collapsed_at > 0.05 {
+        &assets.entropy_after
+    } else {
+        &assets.entropy_before
+    };
+
+    for y in 0..5i32 {
+        for x in 0..5i32 {
+            let c = Coord::new(x, y);
+            let mask = grid.get(c);
+            let px = gx0 + x as f32 * (cs + gap);
+            let py = gy0 + y as f32 * (cs + gap);
+            if let Some(tile) = mask.single_tile() {
+                let sc = if c == assets.entropy_target {
+                    spring_pop(collapsed_at)
+                } else {
+                    1.0
+                };
                 draw_tile_anim(
                     pm,
-                    x + cs * 0.5,
-                    y + cs * 0.5,
+                    px + cs * 0.5,
+                    py + cs * 0.5,
                     cs,
-                    Tile::new(Color::Yellow, Shape::Clover),
+                    tile,
                     RenderColorMode::Qwirkle,
                     0,
                     None,
                     1.0,
-                    spring_pop(collapsed_at),
+                    sc,
                     0.0,
-                    1.0,
+                    p_in,
                 );
-                draw_cursor_frame(
-                    pm,
-                    x - 3.0,
-                    y - 3.0,
-                    cs + 6.0,
-                    cs + 6.0,
-                    PAL.highlight,
-                    4.5,
-                    1.0,
-                );
+                if c == assets.entropy_target {
+                    draw_cursor_frame(
+                        pm,
+                        px - 3.0,
+                        py - 3.0,
+                        cs + 6.0,
+                        cs + 6.0,
+                        PAL.highlight,
+                        5.0,
+                        1.0,
+                    );
+                }
                 continue;
             }
+            if mask.is_collapsed() {
+                draw_wfc_cell(pm, px, py, cs, mask, true, 0, 1.0, p_in, true);
+                continue;
+            }
+            let cnt = mask.count_tiles();
             let bg = match cnt {
-                2 => PAL.highlight,
-                4 => PAL.propagated,
-                10 => PAL.entropy_low,
+                0..=2 => PAL.highlight,
+                3..=5 => PAL.propagated,
+                6..=12 => PAL.entropy_low,
                 _ => PAL.entropy_high,
             };
-            let fg = if cnt <= 4 { PAL.ink } else { PAL.text_primary };
-            draw_panel(pm, x, y, cs, cs, bg, None, p_in);
-            let bl = fonts.centered_baseline(FontKind::DisplayBlack, 38.0, y, cs);
+            let fg = if cnt <= 5 { PAL.ink } else { PAL.text_primary };
+            draw_panel(pm, px, py, cs, cs, bg, None, p_in);
+            let bl = fonts.centered_baseline(FontKind::DisplayBlack, 40.0, py, cs);
             fonts.draw_text(
                 pm,
                 FontKind::DisplayBlack,
-                38.0,
+                40.0,
                 0.0,
-                x + cs * 0.5,
+                px + cs * 0.5,
                 bl,
                 TextAlign::Center,
                 &format!("{cnt}"),
@@ -999,39 +928,31 @@ fn render_entropy_selection(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
                 None,
                 None,
             );
-
-            if is_target && t > 1.2 {
+            if c == assets.entropy_target && t > 1.2 && collapsed_at <= 0.05 {
                 let pa = 0.65 + 0.35 * (t * 8.0).sin().abs();
                 draw_cursor_frame(
                     pm,
-                    x - 5.0,
-                    y - 5.0,
+                    px - 5.0,
+                    py - 5.0,
                     cs + 10.0,
                     cs + 10.0,
                     PAL.highlight,
-                    5.0,
+                    5.5,
                     pa,
                 );
             }
         }
     }
 
-    let badge_txt = if collapsed_at > 0.05 {
-        "COLLAPSED H=2 FIRST (LEAST GUESSING)"
-    } else if t > 1.2 {
-        "SCANNER LOCKED -> MIN ENTROPY: H = 2"
-    } else {
-        "EACH NUMBER = REMAINING LEGAL STATES"
-    };
     draw_badge_centered(
         pm,
         fonts,
-        560.0,
-        646.0,
-        badge_txt,
-        if t > 1.2 { PAL.highlight } else { PAL.bg_base },
-        if t > 1.2 { PAL.ink } else { PAL.text_primary },
-        16.0,
+        480.0,
+        52.0,
+        "MIN ENTROPY (2)",
+        PAL.highlight,
+        PAL.ink,
+        22.0,
         p_in,
     );
 }
@@ -1043,11 +964,10 @@ fn render_two_wfc(
     left: &PrecomputedWfc,
     right: &PrecomputedWfc,
     l_title: &str,
-    l_sub: &str,
     r_title: &str,
-    r_sub: &str,
     l_accent: qwirkle_render::Rgb,
     r_accent: qwirkle_render::Rgb,
+    show_qwirkles: bool,
     dur: f32,
     t: f32,
 ) {
@@ -1055,49 +975,28 @@ fn render_two_wfc(
     let progress = seg(t, 0.3, dur - 1.7);
 
     let panels = [
-        (left, 44.0f32, l_title, l_sub, l_accent),
-        (right, 780.0f32, r_title, r_sub, r_accent),
+        (left, 64.0f32, l_title, l_accent),
+        (right, 886.0f32, r_title, r_accent),
     ];
-    let pw = 696.0;
-    let ph = 684.0;
+    let grid_s = 560.0;
 
-    for (wfc, px, title, sub, accent) in panels {
-        draw_panel(pm, px, 38.0, pw, ph, PAL.tile_body, Some(accent), p_in);
-        fonts.draw_text(
+    for (wfc, gx0, title, accent) in panels {
+        draw_badge_centered(
             pm,
-            FontKind::DisplayBlack,
-            24.0,
-            1.0,
-            px + 24.0,
-            84.0,
-            TextAlign::Left,
+            fonts,
+            gx0 + grid_s * 0.5,
+            42.0,
             title,
-            PAL.text_primary,
-            p_in,
-            None,
-            None,
-        );
-        fonts.draw_text(
-            pm,
-            FontKind::MonoBold,
-            13.0,
-            0.8,
-            px + 24.0,
-            108.0,
-            TextAlign::Left,
-            sub,
             accent,
+            PAL.ink,
+            20.0,
             p_in,
-            None,
-            None,
         );
 
         let count = ((wfc.steps.len() as f32) * progress).round() as usize;
         let (masks, smap) = wfc.state_at(count);
-        let grid_s = 536.0;
         let cs = grid_s / wfc.width as f32;
-        let gx0 = px + (pw - grid_s) * 0.5;
-        let gy0 = 128.0;
+        let gy0 = 78.0;
 
         for y in 0..wfc.height {
             for x in 0..wfc.width {
@@ -1152,15 +1051,20 @@ fn render_two_wfc(
         } else {
             (0, 0)
         };
+        let stat = if show_qwirkles {
+            format!("QWIRKLES: {qw}")
+        } else {
+            format!("TILES: {tiles}")
+        };
         draw_badge_centered(
             pm,
             fonts,
-            px + pw * 0.5,
-            694.0,
-            &format!("TILES: {tiles}   QWIRKLES: {qw}"),
-            PAL.bg_base,
+            gx0 + grid_s * 0.5,
+            668.0,
+            &stat,
+            PAL.tile_body,
             PAL.text_primary,
-            15.0,
+            18.0,
             p_in,
         );
     }
@@ -1171,67 +1075,28 @@ fn render_empty_spectrum(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t
     let progress = seg(t, 0.3, 7.2);
 
     let panels = [
-        (
-            &assets.w_dense,
-            40.0f32,
-            "EMPTY WEIGHT = 0.8",
-            "DENSE WALLS",
-            PAL.colors[0],
-        ),
-        (
-            &assets.w_organic,
-            580.0f32,
-            "EMPTY WEIGHT = 3.0",
-            "BALANCED ORGANIC",
-            PAL.highlight,
-        ),
-        (
-            &assets.w_sparse,
-            1120.0f32,
-            "EMPTY WEIGHT = 10.0",
-            "SPARSE ISLANDS",
-            PAL.propagated,
-        ),
+        (&assets.w_dense, 64.0f32, "EMPTY 0.8", PAL.colors[0]),
+        (&assets.w_organic, 624.0f32, "EMPTY 3.0", PAL.highlight),
+        (&assets.w_sparse, 1184.0f32, "EMPTY 10.0", PAL.propagated),
     ];
-    let pw = 520.0;
-    let ph = 504.0;
-    for (wfc, px, title, sub, accent) in panels {
-        draw_panel(pm, px, 38.0, pw, ph, PAL.tile_body, Some(accent), p_in);
-        fonts.draw_text(
+    let grid_s = 432.0;
+    let gy0 = 78.0;
+    for (wfc, gx0, title, accent) in panels {
+        draw_badge_centered(
             pm,
-            FontKind::DisplayBlack,
-            20.0,
-            0.8,
-            px + 24.0,
-            82.0,
-            TextAlign::Left,
+            fonts,
+            gx0 + grid_s * 0.5,
+            42.0,
             title,
-            PAL.text_primary,
-            p_in,
-            None,
-            None,
-        );
-        fonts.draw_text(
-            pm,
-            FontKind::MonoBold,
-            13.0,
-            0.7,
-            px + 24.0,
-            106.0,
-            TextAlign::Left,
-            sub,
             accent,
+            PAL.ink,
+            19.0,
             p_in,
-            None,
-            None,
         );
 
         let count = ((wfc.steps.len() as f32) * progress).round() as usize;
         let (masks, smap) = wfc.state_at(count);
-        let grid_s = 382.0;
         let cs = grid_s / wfc.width as f32;
-        let gx0 = px + (pw - grid_s) * 0.5;
-        let gy0 = 122.0;
         for y in 0..wfc.height {
             for x in 0..wfc.width {
                 let idx = y * wfc.width + x;
@@ -1250,54 +1115,21 @@ fn render_empty_spectrum(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t
                 );
             }
         }
-        let tiles = if count > 0 {
-            wfc.steps[count.min(wfc.steps.len()) - 1].tiles_placed
-        } else {
-            0
-        };
-        draw_badge_centered(
-            pm,
-            fonts,
-            px + pw * 0.5,
-            520.0,
-            &format!("TILES: {tiles} / {}", wfc.width * wfc.height),
-            PAL.bg_base,
-            PAL.text_primary,
-            13.0,
-            p_in,
-        );
     }
 }
 
-fn render_hero_wfc(
-    pm: &mut Pixmap,
-    fonts: &FontSet,
-    wfc: &PrecomputedWfc,
-    title: &str,
-    minimal: bool,
-    t: f32,
-) {
+fn render_hero_wfc(pm: &mut Pixmap, fonts: &FontSet, wfc: &PrecomputedWfc, minimal: bool, t: f32) {
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
     let progress = seg(t, 0.25, 10.2);
     let count = ((wfc.steps.len() as f32) * progress).round() as usize;
     let (masks, smap) = wfc.state_at(count);
 
-    let pad_top = if minimal { 48.0 } else { 90.0 };
-    let grid_s = if minimal { 984.0 } else { 920.0 };
+    let pad_top = if minimal { 42.0 } else { 88.0 };
+    let grid_s = if minimal { 996.0 } else { 924.0 };
     let gx0 = (1080.0 - grid_s) * 0.5;
     let gy0 = pad_top;
     let cs = grid_s / wfc.width as f32;
 
-    draw_panel(
-        pm,
-        gx0 - 12.0,
-        gy0 - 12.0,
-        grid_s + 24.0,
-        grid_s + 24.0,
-        PAL.bg_base,
-        None,
-        p_in,
-    );
     for y in 0..wfc.height {
         for x in 0..wfc.width {
             let idx = y * wfc.width + x;
@@ -1358,38 +1190,37 @@ fn render_hero_wfc(
     }
 
     if !minimal {
-        let (tiles, qw) = if count > 0 {
-            let st = &wfc.steps[count.min(wfc.steps.len()) - 1];
-            (st.tiles_placed, st.qwirkles_total)
+        let qw = if count > 0 {
+            wfc.steps[count.min(wfc.steps.len()) - 1].qwirkles_total
         } else {
-            (0, 0)
+            0
         };
         draw_badge(
             pm,
             fonts,
-            68.0,
+            78.0,
             30.0,
-            title,
+            "24x24 WFC",
             PAL.propagated,
             PAL.ink,
-            15.0,
+            18.0,
             p_in,
         );
         draw_badge(
             pm,
             fonts,
-            706.0,
+            816.0,
             30.0,
-            &format!("TILES {tiles}  QWIRKLES {qw}"),
+            &format!("QWIRKLES {qw}"),
             PAL.tile_body,
             PAL.text_primary,
-            15.0,
+            17.0,
             p_in,
         );
-        let bw = 944.0;
+        let bw = 924.0;
         let by = 1034.0;
-        draw_panel(pm, 68.0, by, bw, 12.0, PAL.bg_base, None, p_in);
-        if let Some(r) = Rect::from_xywh(70.0, by + 2.0, ((bw - 4.0) * progress).max(1.0), 8.0) {
+        draw_panel(pm, 78.0, by, bw, 12.0, PAL.bg_base, None, p_in);
+        if let Some(r) = Rect::from_xywh(80.0, by + 2.0, ((bw - 4.0) * progress).max(1.0), 8.0) {
             pm.fill_rect(
                 r,
                 &fill_paint(PAL.propagated, p_in),
@@ -1404,46 +1235,17 @@ fn render_solver_vs_wfc(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t:
     let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
     let progress = seg(t, 0.3, 9.2);
 
-    // Left: Greedy Solver
-    draw_panel(
+    draw_badge_centered(
         pm,
-        44.0,
-        42.0,
-        736.0,
-        716.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        26.0,
-        1.0,
-        72.0,
-        92.0,
-        TextAlign::Left,
-        "GREEDY SOLVER",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        14.0,
-        0.8,
-        72.0,
-        116.0,
-        TextAlign::Left,
-        "UNBOUNDED // SCORE-DRIVEN",
+        fonts,
+        400.0,
+        48.0,
+        "SOLVER",
         PAL.highlight,
+        PAL.ink,
+        24.0,
         p_in,
-        None,
-        None,
     );
-
     let sim = &assets.showdown_sim;
     let mut b = Bounds::single(
         sim.history
@@ -1457,7 +1259,7 @@ fn render_solver_vs_wfc(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t:
         b.min_y = b.min_y.min(p.coord.y);
         b.max_y = b.max_y.max(p.coord.y);
     }
-    let cam = Camera::fit_bounds(b, 1.0, 76.0, 134.0, 672.0, 560.0);
+    let cam = Camera::fit_bounds(b, 1.0, 68.0, 96.0, 664.0, 620.0);
     let vis = ((sim.history.len() as f32) * progress).round() as usize;
     render_history_animated(
         pm,
@@ -1470,68 +1272,25 @@ fn render_solver_vs_wfc(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t:
         sim.max_step,
         p_in,
     );
+
     draw_badge_centered(
         pm,
         fonts,
-        412.0,
-        726.0,
-        &format!(
-            "TILES: {} // MAX POINTS PER TURN",
-            vis.min(sim.history.len())
-        ),
-        PAL.bg_base,
-        PAL.text_primary,
-        14.0,
-        p_in,
-    );
-
-    // Right: WFC
-    draw_panel(
-        pm,
-        820.0,
-        42.0,
-        736.0,
-        716.0,
-        PAL.tile_body,
-        Some(PAL.propagated),
-        p_in,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        26.0,
-        1.0,
-        848.0,
-        92.0,
-        TextAlign::Left,
-        "WAVE FUNCTION COLLAPSE",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        14.0,
-        0.8,
-        848.0,
-        116.0,
-        TextAlign::Left,
-        "FIXED GRID // CONSTRAINT-DRIVEN",
+        1200.0,
+        48.0,
+        "WFC",
         PAL.propagated,
+        PAL.ink,
+        24.0,
         p_in,
-        None,
-        None,
     );
-
     let wfc = &assets.affinity16;
     let count = ((wfc.steps.len() as f32) * progress).round() as usize;
     let (masks, smap) = wfc.state_at(count);
-    let grid_s = 560.0;
+    let grid_s = 612.0;
     let cs = grid_s / wfc.width as f32;
-    let gx0 = 820.0 + (736.0 - grid_s) * 0.5;
-    let gy0 = 136.0;
+    let gx0 = 1200.0 - grid_s * 0.5;
+    let gy0 = 96.0;
     for y in 0..wfc.height {
         for x in 0..wfc.width {
             let idx = y * wfc.width + x;
@@ -1550,20 +1309,4 @@ fn render_solver_vs_wfc(pm: &mut Pixmap, fonts: &FontSet, assets: &WfcAssets, t:
             );
         }
     }
-    let tiles = if count > 0 {
-        wfc.steps[count.min(wfc.steps.len()) - 1].tiles_placed
-    } else {
-        0
-    };
-    draw_badge_centered(
-        pm,
-        fonts,
-        1188.0,
-        726.0,
-        &format!("TILES: {tiles} // LOCAL RULES + WEIGHTS"),
-        PAL.bg_base,
-        PAL.text_primary,
-        14.0,
-        p_in,
-    );
 }

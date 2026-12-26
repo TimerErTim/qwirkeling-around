@@ -1,4 +1,4 @@
-//! Chapter 06: Section title cards, summary card, Qwirkle stinger, and outro CTA.
+//! Chapter 06: Minimal floating section titles, summary card, legal Qwirkle stinger, and outro CTA.
 
 use qwirkle_core::{Color, Shape, Tile};
 use qwirkle_render::RenderColorMode;
@@ -15,11 +15,36 @@ use crate::easing::{
 use crate::encoder::ClipSpec;
 use crate::font::{FontKind, FontSet, TextAlign};
 
+/// 100% legal 7-tile mini cluster for the outro card.
+pub fn outro_cluster_tiles() -> Vec<(qwirkle_core::Coord, Tile)> {
+    use qwirkle_core::Coord;
+    vec![
+        (Coord::new(0, 0), Tile::new(Color::Red, Shape::Circle)),
+        (Coord::new(1, 0), Tile::new(Color::Red, Shape::Square)),
+        (Coord::new(2, 0), Tile::new(Color::Red, Shape::Diamond)),
+        (Coord::new(1, 1), Tile::new(Color::Blue, Shape::Square)),
+        (Coord::new(1, 2), Tile::new(Color::Green, Shape::Square)),
+        (Coord::new(0, 2), Tile::new(Color::Yellow, Shape::Square)),
+        (Coord::new(2, 2), Tile::new(Color::Purple, Shape::Square)),
+    ]
+}
+
+/// 100% legal 6-tile Qwirkle line (same shape, 6 distinct colors) for the bonus stinger.
+pub fn stinger_qwirkle_tiles() -> [Tile; 6] {
+    [
+        Tile::new(Color::Red, Shape::FourPointStar),
+        Tile::new(Color::Orange, Shape::FourPointStar),
+        Tile::new(Color::Yellow, Shape::FourPointStar),
+        Tile::new(Color::Green, Shape::FourPointStar),
+        Tile::new(Color::Blue, Shape::FourPointStar),
+        Tile::new(Color::Purple, Shape::FourPointStar),
+    ]
+}
+
 pub enum HudScene {
     TitleCard {
         num: &'static str,
         title: &'static str,
-        sub: &'static str,
         accent: qwirkle_render::Rgb,
     },
     OutroCta,
@@ -34,21 +59,19 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "01_title_01_the_rules".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "01_title_01_the_rules.webm".into(),
-                title: "Section Title: 01 Rules & Pattern".into(),
-                description: "Animated section lower-third banner sliding in and cleanly out."
-                    .into(),
+                title: "Title: 01 The Game".into(),
+                description: "Minimal floating section lower-third (no subtitle).".into(),
                 detail_level: "minimal".into(),
                 script_beat: "Chapter 1 transition".into(),
-                width: 1280,
-                height: 260,
+                width: 1080,
+                height: 180,
                 fps: 60,
                 duration_secs: 4.0,
                 preview_t_frac: 0.48,
             },
             HudScene::TitleCard {
                 num: "01",
-                title: "THE GAME & THE PATTERN",
-                sub: "36 UNIQUE TILES  //  6x6 RULES  //  EMERGENT GROWTH",
+                title: "THE GAME",
                 accent: PAL.highlight,
             },
         ),
@@ -57,21 +80,19 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "02_title_02_the_solver".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "02_title_02_the_solver.webm".into(),
-                title: "Section Title: 02 The Solver".into(),
-                description: "Animated section lower-third banner for the scaled greedy solver."
-                    .into(),
+                title: "Title: 02 The Solver".into(),
+                description: "Minimal floating section lower-third (no subtitle).".into(),
                 detail_level: "minimal".into(),
                 script_beat: "Chapter 2 transition".into(),
-                width: 1280,
-                height: 260,
+                width: 1080,
+                height: 180,
                 fps: 60,
                 duration_secs: 4.0,
                 preview_t_frac: 0.48,
             },
             HudScene::TitleCard {
                 num: "02",
-                title: "SCALING UP: THE SOLVER",
-                sub: "ANCHORS  //  BITMASKS  //  2,000+ STONES",
+                title: "THE SOLVER",
                 accent: PAL.colors[1],
             },
         ),
@@ -80,13 +101,12 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "03_title_03_wfc".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "03_title_03_wfc.webm".into(),
-                title: "Section Title: 03 WFC".into(),
-                description: "Animated section lower-third banner for Wave Function Collapse."
-                    .into(),
+                title: "Title: 03 WFC".into(),
+                description: "Minimal floating section lower-third (no subtitle).".into(),
                 detail_level: "minimal".into(),
                 script_beat: "Chapter 3 transition".into(),
-                width: 1280,
-                height: 260,
+                width: 1080,
+                height: 180,
                 fps: 60,
                 duration_secs: 4.0,
                 preview_t_frac: 0.48,
@@ -94,7 +114,6 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
             HudScene::TitleCard {
                 num: "03",
                 title: "WAVE FUNCTION COLLAPSE",
-                sub: "37 STATES  //  ENTROPY  //  LOCAL CONSTRAINTS",
                 accent: PAL.propagated,
             },
         ),
@@ -103,21 +122,19 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "04_title_04_swap_math".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "04_title_04_swap_math.webm".into(),
-                title: "Section Title: 04 Swap Experiment".into(),
-                description: "Animated section lower-third banner for the swap threshold study."
-                    .into(),
+                title: "Title: 04 Swap Strategy".into(),
+                description: "Minimal floating section lower-third (no subtitle).".into(),
                 detail_level: "minimal".into(),
                 script_beat: "Chapter 4 transition".into(),
-                width: 1280,
-                height: 260,
+                width: 1080,
+                height: 180,
                 fps: 60,
                 duration_secs: 4.0,
                 preview_t_frac: 0.48,
             },
             HudScene::TitleCard {
                 num: "04",
-                title: "THE SWAP EXPERIMENT",
-                sub: "WHEN SHOULD YOU REDRAW?  //  CRN & 95% CI",
+                title: "SWAP STRATEGY",
                 accent: PAL.colors[3],
             },
         ),
@@ -126,13 +143,13 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "05_outro_cta_card".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "05_outro_cta_card.webm".into(),
-                title: "Outro CTA: qwirkle.timerertim.eu".into(),
-                description: "End-screen CTA card with live mini tile cluster and URL banner."
+                title: "Outro: qwirkle.timerertim.eu".into(),
+                description: "Floating 7-tile cluster + bold URL block (no wrapper/subtitles)."
                     .into(),
-                detail_level: "detailed".into(),
-                script_beat: "Outro play-it-yourself call to action".into(),
-                width: 1600,
-                height: 520,
+                detail_level: "minimal".into(),
+                script_beat: "Outro CTA".into(),
+                width: 1440,
+                height: 380,
                 fps: 60,
                 duration_secs: 7.5,
                 preview_t_frac: 0.72,
@@ -144,13 +161,12 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "06_takeaway_summary_card".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "06_takeaway_summary_card.webm".into(),
-                title: "4-Point Summary Card".into(),
-                description:
-                    "Staggered recap rows covering Rules -> Solver -> WFC -> Swap Threshold.".into(),
-                detail_level: "detailed".into(),
-                script_beat: "Closing recap before URL".into(),
-                width: 1440,
-                height: 680,
+                title: "4-Point Summary Strips".into(),
+                description: "4 floating number+title strips with zero subtitles.".into(),
+                detail_level: "minimal".into(),
+                script_beat: "Closing recap".into(),
+                width: 1080,
+                height: 480,
                 fps: 60,
                 duration_secs: 9.0,
                 preview_t_frac: 0.80,
@@ -162,14 +178,12 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
                 id: "07_qwirkle_bonus_stinger".into(),
                 chapter: "06_hud_and_outro".into(),
                 filename: "07_qwirkle_bonus_stinger.webm".into(),
-                title: "Qwirkle! +12 PTS Stinger".into(),
-                description:
-                    "Punchy celebration badge stinger with 6 mini tiles animating in and out."
-                        .into(),
+                title: "Qwirkle! +12 Stinger".into(),
+                description: "Floating legal 6-star Qwirkle line + badge.".into(),
                 detail_level: "minimal".into(),
-                script_beat: "Punctuate any Qwirkle moment".into(),
-                width: 760,
-                height: 260,
+                script_beat: "Punctuate Qwirkle moment".into(),
+                width: 720,
+                height: 240,
                 fps: 60,
                 duration_secs: 3.0,
                 preview_t_frac: 0.45,
@@ -181,12 +195,9 @@ pub fn clips() -> Vec<(ClipSpec, HudScene)> {
 
 pub fn render(scene: &HudScene, pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     match scene {
-        HudScene::TitleCard {
-            num,
-            title,
-            sub,
-            accent,
-        } => render_title_card(pm, fonts, num, title, sub, *accent, t),
+        HudScene::TitleCard { num, title, accent } => {
+            render_title_card(pm, fonts, num, title, *accent, t)
+        }
         HudScene::OutroCta => render_outro_cta(pm, fonts, t),
         HudScene::TakeawaySummary => render_takeaway(pm, fonts, t),
         HudScene::QwirkleStinger => render_stinger(pm, fonts, t),
@@ -198,30 +209,30 @@ fn render_title_card(
     fonts: &FontSet,
     num: &str,
     title: &str,
-    sub: &str,
     accent: qwirkle_render::Rgb,
     t: f32,
 ) {
-    let enter = ease_out_cubic(seg(t, 0.0, 0.45));
+    let enter = ease_out_cubic(seg(t, 0.0, 0.42));
     let exit = ease_in_out_cubic(seg(t, 3.45, 3.95));
     let a = enter * (1.0 - exit);
     if a <= 0.005 {
         return;
     }
-    let dx = lerp(-80.0, 0.0, enter) + exit * -60.0;
-    let x = 44.0 + dx;
-    let y = 34.0;
-    draw_panel(pm, x, y, 1188.0, 188.0, PAL.tile_body, Some(accent), a);
+    let tw = fonts.measure(FontKind::DisplayBlack, 48.0, 1.5, title);
+    let card_w = (164.0 + tw + 56.0).min(1000.0);
+    let dx = lerp(-64.0, 0.0, enter) + exit * -48.0;
+    let x = 36.0 + dx;
+    let y = 26.0;
+    draw_panel(pm, x, y, card_w, 124.0, PAL.tile_body, Some(accent), a);
 
-    // Chapter number block
-    draw_panel(pm, x + 28.0, y + 36.0, 118.0, 118.0, accent, None, a);
-    let nbl = fonts.centered_baseline(FontKind::DisplayBlack, 58.0, y + 36.0, 118.0);
+    draw_panel(pm, x + 18.0, y + 20.0, 88.0, 88.0, accent, None, a);
+    let nbl = fonts.centered_baseline(FontKind::DisplayBlack, 44.0, y + 20.0, 88.0);
     fonts.draw_text(
         pm,
         FontKind::DisplayBlack,
-        58.0,
+        44.0,
         0.0,
-        x + 87.0,
+        x + 62.0,
         nbl,
         TextAlign::Center,
         num,
@@ -231,13 +242,14 @@ fn render_title_card(
         None,
     );
 
+    let tbl = fonts.centered_baseline(FontKind::DisplayBlack, 48.0, y + 8.0, 114.0);
     fonts.draw_text(
         pm,
         FontKind::DisplayBlack,
-        50.0,
-        1.8,
-        x + 178.0,
-        y + 102.0,
+        48.0,
+        1.5,
+        x + 132.0,
+        tbl,
         TextAlign::Left,
         title,
         PAL.text_primary,
@@ -245,62 +257,23 @@ fn render_title_card(
         None,
         Some((PAL.ink, 3.0, 3.0)),
     );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        19.0,
-        1.0,
-        x + 180.0,
-        y + 144.0,
-        TextAlign::Left,
-        sub,
-        accent,
-        a,
-        None,
-        None,
+    let _ = (
+        Rect::from_xywh(0.0, 0.0, 1.0, 1.0),
+        Transform::identity(),
+        fill_paint(accent, 1.0),
     );
-
-    if let Some(bar) = Rect::from_xywh(
-        x + 178.0,
-        y + 114.0,
-        (960.0 * ease_out_cubic(seg(t, 0.25, 0.85))).max(1.0),
-        4.0,
-    ) {
-        pm.fill_rect(bar, &fill_paint(accent, a), Transform::identity(), None);
-    }
 }
 
 fn render_outro_cta(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
-    let p_in = ease_out_cubic(seg(t, 0.0, 0.45));
-    draw_panel(
-        pm,
-        64.0,
-        44.0,
-        1472.0,
-        432.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
-
-    // Left mini decorative 7-tile valid Qwirkle cluster
-    let mini = [
-        (0, 0, Tile::new(Color::Red, Shape::Circle)),
-        (1, 0, Tile::new(Color::Red, Shape::Square)),
-        (2, 0, Tile::new(Color::Red, Shape::Diamond)),
-        (1, 1, Tile::new(Color::Blue, Shape::Square)),
-        (1, 2, Tile::new(Color::Green, Shape::Square)),
-        (0, 2, Tile::new(Color::Yellow, Shape::Square)),
-        (2, 2, Tile::new(Color::Purple, Shape::Square)),
-    ];
-    let cs = 84.0;
-    let gap = 8.0;
-    for (i, &(gx, gy, tile)) in mini.iter().enumerate() {
-        let tp = seg(t, 0.2 + i as f32 * 0.08, 0.55 + i as f32 * 0.08);
+    let mini = outro_cluster_tiles();
+    let cs = 90.0;
+    let gap = 9.0;
+    for (i, &(c, tile)) in mini.iter().enumerate() {
+        let tp = seg(t, 0.15 + i as f32 * 0.08, 0.5 + i as f32 * 0.08);
         draw_tile_anim(
             pm,
-            174.0 + gx as f32 * (cs + gap),
-            168.0 + gy as f32 * (cs + gap),
+            106.0 + c.x as f32 * (cs + gap),
+            92.0 + c.y as f32 * (cs + gap),
             cs,
             tile,
             RenderColorMode::Qwirkle,
@@ -313,27 +286,26 @@ fn render_outro_cta(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         );
     }
 
-    // Right CTA text
     draw_badge(
         pm,
         fonts,
-        456.0,
-        102.0,
-        "TRY IT IN YOUR BROWSER",
+        406.0,
+        78.0,
+        "TRY IT LIVE",
         PAL.propagated,
         PAL.ink,
-        16.0,
-        ease_out_cubic(seg(t, 0.35, 0.75)),
+        18.0,
+        ease_out_cubic(seg(t, 0.3, 0.7)),
     );
-    let url_p = ease_out_cubic(seg(t, 0.65, 1.15));
-    draw_panel(pm, 456.0, 164.0, 1018.0, 140.0, PAL.highlight, None, url_p);
-    let bl = fonts.centered_baseline(FontKind::DisplayBlack, 62.0, 164.0, 140.0);
+    let url_p = ease_out_cubic(seg(t, 0.55, 1.05));
+    draw_panel(pm, 406.0, 138.0, 976.0, 146.0, PAL.highlight, None, url_p);
+    let bl = fonts.centered_baseline(FontKind::DisplayBlack, 64.0, 138.0, 146.0);
     fonts.draw_text(
         pm,
         FontKind::DisplayBlack,
-        62.0,
+        64.0,
         1.0,
-        965.0,
+        894.0,
         bl,
         TextAlign::Center,
         "qwirkle.timerertim.eu",
@@ -342,117 +314,46 @@ fn render_outro_cta(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
         None,
         None,
     );
-
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        22.0,
-        0.9,
-        456.0,
-        366.0,
-        TextAlign::Left,
-        "SOLVER  +  WFC  +  TRACE INSPECTOR  +  EXPORT SVG/PNG",
-        PAL.text_primary,
-        ease_out_cubic(seg(t, 1.25, 1.75)),
-        None,
-        None,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::MonoBold,
-        17.0,
-        0.7,
-        456.0,
-        408.0,
-        TextAlign::Left,
-        "RUST -> WEBASSEMBLY  //  100% LOCAL IN BROWSER",
-        PAL.text_muted,
-        ease_out_cubic(seg(t, 1.55, 2.05)),
-        None,
-        None,
-    );
 }
 
 fn render_takeaway(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
-    let p_in = ease_out_cubic(seg(t, 0.0, 0.4));
-    draw_panel(
-        pm,
-        64.0,
-        42.0,
-        1312.0,
-        596.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        p_in,
-    );
-    fonts.draw_text(
-        pm,
-        FontKind::DisplayBlack,
-        32.0,
-        1.4,
-        104.0,
-        104.0,
-        TextAlign::Left,
-        "WHAT WE LEARNED",
-        PAL.text_primary,
-        p_in,
-        None,
-        None,
-    );
-
     let rows = [
         (
-            0.5,
+            0.25,
             "01",
             "SIMPLE RULES -> ORGANIC PATTERNS",
-            "6x6 matching + max 6 lines naturally grow dense clusters & bridges.",
             PAL.highlight,
         ),
-        (
-            1.8,
-            "02",
-            "GREEDY SOLVER SCALES FAST",
-            "u8 bit-packing + O(1) cross-checks let us simulate 2,000+ stones.",
-            PAL.colors[1],
-        ),
-        (
-            3.1,
-            "03",
-            "WFC DOES IT WITHOUT SCORING",
-            "37-state constraint propagation matches organic feel via local rules.",
-            PAL.propagated,
-        ),
-        (
-            4.4,
-            "04",
-            "SWAP AT T = 3..4 (NOT HIGHER)",
-            "T=4 wins +2.77 +/- 2.37 pts in 2P; T>=6 chases Qwirkles & dies.",
-            PAL.colors[3],
-        ),
+        (1.45, "02", "GREEDY SOLVER -> 2,000+ STONES", PAL.colors[1]),
+        (2.65, "03", "WFC -> LOCAL CONSTRAINTS", PAL.propagated),
+        (3.85, "04", "OPTIMAL SWAP -> T = 3..4", PAL.colors[3]),
     ];
 
-    for (i, &(st, num, title, desc, accent)) in rows.iter().enumerate() {
-        let rp = ease_out_cubic(seg(t, st, st + 0.45));
-        let ox = (1.0 - rp) * -40.0;
-        let ry = 138.0 + i as f32 * 116.0;
+    for (i, &(st, num, title, accent)) in rows.iter().enumerate() {
+        let rp = ease_out_cubic(seg(t, st, st + 0.42));
+        if rp <= 0.005 {
+            continue;
+        }
+        let ox = (1.0 - rp) * -44.0;
+        let ry = 36.0 + i as f32 * 108.0;
         draw_panel(
             pm,
-            104.0 + ox,
+            48.0 + ox,
             ry,
-            1232.0,
-            96.0,
-            PAL.bg_base,
+            984.0,
+            84.0,
+            PAL.tile_body,
             Some(accent),
             rp,
         );
-        draw_panel(pm, 124.0 + ox, ry + 20.0, 62.0, 62.0, accent, None, rp);
-        let nbl = fonts.centered_baseline(FontKind::DisplayBlack, 28.0, ry + 20.0, 62.0);
+        draw_panel(pm, 66.0 + ox, ry + 15.0, 56.0, 56.0, accent, None, rp);
+        let nbl = fonts.centered_baseline(FontKind::DisplayBlack, 28.0, ry + 15.0, 56.0);
         fonts.draw_text(
             pm,
             FontKind::DisplayBlack,
             28.0,
             0.0,
-            155.0 + ox,
+            94.0 + ox,
             nbl,
             TextAlign::Center,
             num,
@@ -462,33 +363,20 @@ fn render_takeaway(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
             None,
         );
 
+        let tbl = fonts.centered_baseline(FontKind::DisplayBlack, 34.0, ry + 6.0, 76.0);
         fonts.draw_text(
             pm,
             FontKind::DisplayBlack,
-            24.0,
-            0.9,
-            212.0 + ox,
-            ry + 48.0,
+            34.0,
+            1.1,
+            148.0 + ox,
+            tbl,
             TextAlign::Left,
             title,
             PAL.text_primary,
             rp,
             None,
-            None,
-        );
-        fonts.draw_text(
-            pm,
-            FontKind::MonoBold,
-            16.0,
-            0.5,
-            212.0 + ox,
-            ry + 78.0,
-            TextAlign::Left,
-            desc,
-            PAL.text_muted,
-            rp,
-            None,
-            None,
+            Some((PAL.ink, 2.5, 2.5)),
         );
     }
 }
@@ -500,35 +388,16 @@ fn render_stinger(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     if a <= 0.005 {
         return;
     }
-    let y_off = (1.0 - pop) * 40.0 + out * -30.0;
-    let bx = 42.0;
-    let by = 28.0 + y_off;
-    draw_panel(
-        pm,
-        bx,
-        by,
-        676.0,
-        200.0,
-        PAL.tile_body,
-        Some(PAL.highlight),
-        a,
-    );
+    let y_off = (1.0 - pop) * 34.0 + out * -28.0;
 
-    // 6 mini tiles
-    let tiles = [
-        Tile::new(Color::Red, Shape::Circle),
-        Tile::new(Color::Orange, Shape::FourPointStar),
-        Tile::new(Color::Yellow, Shape::Diamond),
-        Tile::new(Color::Green, Shape::Square),
-        Tile::new(Color::Blue, Shape::EightPointStar),
-        Tile::new(Color::Purple, Shape::Clover),
-    ];
-    let cs = 68.0;
-    let gap = 8.0;
-    let x0 = bx + (676.0 - (6.0 * cs + 5.0 * gap)) * 0.5;
-    let ty = by + 132.0;
+    let tiles = stinger_qwirkle_tiles();
+    let cs = 92.0;
+    let gap = 10.0;
+    let total_w = 6.0 * cs + 5.0 * gap;
+    let x0 = (720.0 - total_w) * 0.5;
+    let ty = 152.0 + y_off;
     for (i, &tile) in tiles.iter().enumerate() {
-        let tp = seg(t, 0.08 + i as f32 * 0.05, 0.34 + i as f32 * 0.05);
+        let tp = seg(t, 0.06 + i as f32 * 0.045, 0.32 + i as f32 * 0.045);
         draw_tile_anim(
             pm,
             x0 + i as f32 * (cs + gap) + cs * 0.5,
@@ -546,23 +415,23 @@ fn render_stinger(pm: &mut Pixmap, fonts: &FontSet, t: f32) {
     }
     draw_qwirkle_rail(
         pm,
-        x0 - 5.0,
-        ty - cs * 0.5 - 5.0,
-        6.0 * cs + 5.0 * gap + 10.0,
-        cs + 10.0,
+        x0 - 6.0,
+        ty - cs * 0.5 - 6.0,
+        total_w + 12.0,
+        cs + 12.0,
         cs,
-        a * ease_out_cubic(seg(t, 0.32, 0.6)),
+        a * ease_out_cubic(seg(t, 0.3, 0.58)),
     );
 
     draw_badge_centered(
         pm,
         fonts,
-        bx + 338.0,
-        by + 56.0,
-        "QWIRKLE!   +12 PTS",
+        360.0,
+        54.0 + y_off,
+        "QWIRKLE! +12",
         PAL.highlight,
         PAL.ink,
-        24.0,
+        28.0,
         a,
     );
 }
