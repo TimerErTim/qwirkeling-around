@@ -9,7 +9,7 @@ use qwirkle_core::{
 use qwirkle_render::{
     CameraMode, ChartSeries, FrameFormat, RenderColorMode, RenderOptions, Theme,
     render_comparison_png, render_line_chart_svg, render_mode_wipe_frames, render_png_pixmap,
-    render_svg, render_trace_frames, write_png, write_svg,
+    render_svg, render_trace_frames, unpremultiply_rgba, write_png, write_svg,
 };
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -329,4 +329,43 @@ fn constrained_wfc_domain_renders_shape_symbols() {
     let pix = render_png_pixmap(&snap, &opts).unwrap();
     let png = pix.encode_png().unwrap();
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+#[test]
+fn transparent_bg_and_unpremultiply_rgba_work() {
+    let snap = sample_snapshot(false);
+    let opts = RenderOptions {
+        cell_size: 40,
+        padding_cells: 1,
+        show_grid: false,
+        show_anchors: false,
+        show_highlights: false,
+        transparent_bg: true,
+        ..RenderOptions::default()
+    };
+    let svg = render_svg(&snap, &opts);
+    assert!(!svg.contains(r#"<rect width="100%" height="100%""#));
+
+    let pix = render_png_pixmap(&snap, &opts).unwrap();
+    // Top-left padding corner should remain fully transparent.
+    assert_eq!(pix.pixel(0, 0).unwrap().alpha(), 0);
+    // Center of tile at (0, 0), shifted by padding_cells=1 -> cell (1, 1).
+    let cx = 40 + 20;
+    let cy = 40 + 20;
+    assert_eq!(pix.pixel(cx, cy).unwrap().alpha(), 255);
+
+    let mut raw = tiny_skia::Pixmap::new(3, 1).unwrap();
+    let data = raw.data_mut();
+    // pixel 0: alpha 0
+    data[0..4].copy_from_slice(&[0, 0, 0, 0]);
+    // pixel 1: premultiplied ~50% alpha (64, 32, 0, 128) -> straight (128, 64, 0, 128)
+    data[4..8].copy_from_slice(&[64, 32, 0, 128]);
+    // pixel 2: opaque (200, 100, 50, 255)
+    data[8..12].copy_from_slice(&[200, 100, 50, 255]);
+
+    let mut out = Vec::new();
+    unpremultiply_rgba(&raw, &mut out);
+    assert_eq!(&out[0..4], &[0, 0, 0, 0]);
+    assert_eq!(&out[4..8], &[128, 64, 0, 128]);
+    assert_eq!(&out[8..12], &[200, 100, 50, 255]);
 }

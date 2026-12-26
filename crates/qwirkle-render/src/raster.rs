@@ -17,7 +17,7 @@ use crate::palette::{Palette, RenderColorMode, Rgb};
 
 const MAX_DIM_PX: u32 = 16_384;
 
-pub(crate) fn skia_color(rgb: Rgb, alpha: f32) -> SkiaColor {
+pub fn skia_color(rgb: Rgb, alpha: f32) -> SkiaColor {
     SkiaColor::from_rgba(
         rgb.r as f32 / 255.0,
         rgb.g as f32 / 255.0,
@@ -27,14 +27,14 @@ pub(crate) fn skia_color(rgb: Rgb, alpha: f32) -> SkiaColor {
     .expect("valid normalized color")
 }
 
-fn fill_paint(rgb: Rgb, alpha: f32) -> Paint<'static> {
+pub fn fill_paint(rgb: Rgb, alpha: f32) -> Paint<'static> {
     let mut paint = Paint::default();
     paint.set_color(skia_color(rgb, alpha));
     paint.anti_alias = true;
     paint
 }
 
-fn sharp_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
+pub fn sharp_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     if r <= 0.25 {
         let mut pb = PathBuilder::new();
         pb.move_to(x, y);
@@ -81,7 +81,9 @@ pub fn render_png_pixmap(
             height: vp.height_px,
         })?;
     let pal = Palette::for_theme(opts.theme);
-    pixmap.fill(skia_color(pal.bg_base, 1.0));
+    if !opts.transparent_bg {
+        pixmap.fill(skia_color(pal.bg_base, 1.0));
+    }
 
     let cs = vp.cell_size;
     let id = Transform::identity();
@@ -493,7 +495,7 @@ fn draw_cursor_pixmap(
     }
 }
 
-fn draw_shape_pixmap(
+pub fn draw_shape_pixmap(
     pixmap: &mut Pixmap,
     shape: Shape,
     x: f32,
@@ -541,6 +543,35 @@ fn draw_shape_pixmap(
                     pixmap.fill_path(&lobe, paint, FillRule::Winding, id, None);
                 }
             }
+        }
+    }
+}
+
+/// Converts a `tiny-skia` premultiplied RGBA pixmap into straight RGBA bytes for video encoders.
+pub fn unpremultiply_rgba(pixmap: &Pixmap, dst: &mut Vec<u8>) {
+    let src = pixmap.data();
+    dst.resize(src.len(), 0);
+    for (s, d) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+    {
+        let a = s[3];
+        if a == 0 {
+            d[0] = 0;
+            d[1] = 0;
+            d[2] = 0;
+            d[3] = 0;
+        } else if a == 255 {
+            d.copy_from_slice(s);
+        } else {
+            let a_u = a as u32;
+            let half = a_u / 2;
+            d[0] = ((s[0] as u32 * 255 + half) / a_u).min(255) as u8;
+            d[1] = ((s[1] as u32 * 255 + half) / a_u).min(255) as u8;
+            d[2] = ((s[2] as u32 * 255 + half) / a_u).min(255) as u8;
+            d[3] = a;
         }
     }
 }

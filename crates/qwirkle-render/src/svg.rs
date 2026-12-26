@@ -33,11 +33,13 @@ pub fn render_svg(snapshot: &BoardSnapshot, opts: &RenderOptions) -> String {
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}" width="{}" height="{}">"#,
         vp.width_px, vp.height_px, vp.width_px, vp.height_px
     );
-    let _ = writeln!(
-        out,
-        r#"<rect width="100%" height="100%" fill="{}"/>"#,
-        pal.bg_base.to_hex()
-    );
+    if !opts.transparent_bg {
+        let _ = writeln!(
+            out,
+            r#"<rect width="100%" height="100%" fill="{}"/>"#,
+            pal.bg_base.to_hex()
+        );
+    }
 
     // Crosshair grid (when cells >= 14px).
     if opts.show_grid && cs >= 14.0 {

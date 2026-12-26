@@ -26,7 +26,7 @@ pub use observer::{FrameExportObserver, render_trace_frames};
 pub use options::{CameraMode, FrameFormat, RenderOptions};
 pub use palette::{Palette, RenderColorMode, Rgb, Theme};
 #[cfg(feature = "raster")]
-pub use raster::{render_png_pixmap, write_png};
+pub use raster::{render_png_pixmap, unpremultiply_rgba, write_png};
 pub use svg::{render_svg, write_svg};
 #[cfg(feature = "raster")]
 pub use wipe::render_mode_wipe_frames;

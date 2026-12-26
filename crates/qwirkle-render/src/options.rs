@@ -51,6 +51,8 @@ pub struct RenderOptions {
     pub show_highlights: bool,
     pub show_wfc_domains: bool,
     pub show_age_border: bool,
+    #[serde(default)]
+    pub transparent_bg: bool,
     pub camera: CameraMode,
 }
 
@@ -67,6 +69,7 @@ impl Default for RenderOptions {
             show_highlights: true,
             show_wfc_domains: true,
             show_age_border: false,
+            transparent_bg: false,
             camera: CameraMode::FitSnapshot,
         }
     }
